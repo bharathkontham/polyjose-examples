@@ -5,7 +5,8 @@
 // The first part is the canonical text of PLAYGROUND.md ("Explanations") for every id that
 // applies in a browser, copied as it is there. The second part adds the ids this web
 // playground needs and the mobile ones don't: the Server tab, the algorithms @polyjose/wasm
-// offers beyond that table, the disabled key-store rows and the browser note.
+// offers beyond that table (ML-DSA among them, with its note), the disabled key-store rows and
+// the browser note.
 // A text never contains key material, a token's secret parts or a library error message.
 
 /** The texts of PLAYGROUND.md, unchanged. */
@@ -62,7 +63,7 @@ const CONTRACT = {
 
   // Stores
   "store.software": "A polyjose JWK in this app's memory (RFC 7517 §4). Every algorithm works; the private key is ordinary app data, gone when the app quits.",
-  "key.test-rsa": "The RFC 7515 Appendix A.2 RSA key: a published test key, never use it in production. polyjose 0.4.0 can't generate RSA keys, so software RSA uses it.",
+  "key.test-rsa": "The RFC 7515 Appendix A.2 RSA key: a published test key, never use it in production. polyjose 0.6.0 can't generate RSA keys, so software RSA uses it.",
 
   // Options
   "option.payload": "A fixed demo payload, never free text, so every token here is a demo token. JWS: `polyjose example payload`. JWT: `iss`, `aud`, `sub`, and `exp` five minutes from now.",
@@ -111,7 +112,7 @@ const BROWSER = {
   "tab.server":
     "Tokens crossing between this page (`@polyjose/wasm`) and the app's route handlers (`@polyjose/node`). Each button is one round trip, and the log shows both sides' steps.",
 
-  // Algorithms @polyjose/wasm 0.4.0 offers beyond the shared table
+  // Algorithms @polyjose/wasm 0.6.0 offers beyond the shared table
   "alg.ES256K": "ECDSA on secp256k1 with SHA-256 (RFC 8812 §3.2). In software only.",
   "alg.Ed25519":
     "Ed25519 signatures under the fully specified name `Ed25519` (RFC 9864 §2.2): the same signatures as `EdDSA` with an Ed25519 key, without a second algorithm name to check.",
@@ -119,22 +120,30 @@ const BROWSER = {
     "Password-based key wrap (RFC 7518 §4.8): PBKDF2 with HMAC SHA-256 turns the password, a random salt (`p2s`) and an iteration count (`p2c`) into a 128-bit key that wraps the content key with AES Key Wrap.",
   "alg.PBES2-HS384+A192KW": "Password-based key wrap (RFC 7518 §4.8): PBKDF2 with HMAC SHA-384, and a 192-bit AES Key Wrap key.",
   "alg.PBES2-HS512+A256KW": "Password-based key wrap (RFC 7518 §4.8): PBKDF2 with HMAC SHA-512, and a 256-bit AES Key Wrap key.",
+  "alg.ML-DSA-44":
+    "ML-DSA-44 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 2420 bytes and public keys 1312 bytes. In software only.",
+  "alg.ML-DSA-65":
+    "ML-DSA-65 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 3309 bytes and public keys 1952 bytes. In software only.",
+  "alg.ML-DSA-87":
+    "ML-DSA-87 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 4627 bytes and public keys 2592 bytes. In software only.",
+  "note.ml-dsa":
+    "polyjose's ML-DSA comes from the RustCrypto `ml-dsa` crate, which has had no independent security audit; weigh that before you rely on it. ML-DSA tokens are large: signatures are 2420, 3309 and 4627 bytes and public keys 1312, 1952 and 2592 bytes for ML-DSA-44, -65 and -87, against 64 bytes for an ES256 signature. A verifier accepts ML-DSA only when its allow-list names the parameter set, and an `AKP` key has no PEM or DER form in polyjose.",
   "crv.secp256k1": "The secp256k1 curve (RFC 8812 §3.1), for ES256K signatures. polyjose doesn't use it for ECDH-ES.",
   "key.password":
     "The PBES2 password here is 16 random bytes made in this page, shown like a shared key: its length only, never its value.",
 
   // Stores and the browser
   "store.platform":
-    "Platform key store: not in polyjose 0.4.0. polyjose has no browser key store, so a browser key can't be kept by the operating system or the browser for this page.",
+    "Platform key store: not in polyjose 0.6.0. polyjose has no browser key store, so a browser key can't be kept by the operating system or the browser for this page.",
   "store.webcrypto":
-    "WebCrypto non-extractable key: not in polyjose 0.4.0. Every polyjose key is a JWK, so polyjose can't use a `CryptoKey` that keeps its private part out of JavaScript.",
-  "reason.not-in-polyjose": "not in polyjose 0.4.0",
+    "WebCrypto non-extractable key: not in polyjose 0.6.0. polyjose takes a key as a JWK or as its own key object, never as a `CryptoKey`, so it can't use one that keeps its private part out of JavaScript.",
+  "reason.not-in-polyjose": "not in polyjose 0.6.0",
   "note.browser":
     "In a browser, the software keys live in page memory, and any script on the page can read them: another script, an extension or an injected script can copy a private key. Keep the page's scripts to your own, and use a server key or a platform key store for keys that matter.",
   "reason.rsa-wrong-key":
-    "Not offered for RSA: the only software RSA private key is the RFC 7515 Appendix A.2 test key, and polyjose 0.4.0 can't generate another.",
+    "Not offered for RSA: the only software RSA private key is the RFC 7515 Appendix A.2 test key, and polyjose 0.6.0 can't generate another.",
   "reason.rsa-other-alg":
-    "Not offered for RSA: the only software RSA private key is the RFC 7515 Appendix A.2 test key, and polyjose 0.4.0 can't generate another.",
+    "Not offered for RSA: the only software RSA private key is the RFC 7515 Appendix A.2 test key, and polyjose 0.6.0 can't generate another.",
   "reason.eddsa-other-alg": "Not offered for EdDSA: an Ed25519 key has no other signing algorithm to allow.",
   "note.decrypt-failures":
     "On the decrypt side, a wrong key and a changed token both give `DecryptionFailed`, never a key or key-store code: the recipient can't tell the causes apart, and neither can an attacker (RFC 7516 §11.5).",
@@ -142,7 +151,7 @@ const BROWSER = {
 
   // The server tab's failure actions
   "failure.server.alg-not-allowed":
-    "The browser signs with ES384 and the server allows only ES256. The server's allow-list decides, never the token's `alg` (RFC 8725 §3.1).",
+    "The browser signs with ES384 and the server allows only ES256 for an EC key. The server's allow-list decides, never the token's `alg` (RFC 8725 §3.1).",
   "failure.server.tampered":
     "The browser changes one character of the payload after signing, so the server's signature check fails (RFC 7515 §5.2 step 8).",
   "failure.server.jwe-tampered":

@@ -10,8 +10,8 @@ import { spawn } from "node:child_process";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-/** The number of checks CATALOG.md lists for the pinned polyjose version (0.4.0). */
-const EXPECTED_CHECKS = 34;
+/** The number of checks CATALOG.md lists for the pinned polyjose version (0.6.0). */
+const EXPECTED_CHECKS = 47;
 
 // This file already runs, so Node strips types; @polyjose/node itself needs 22.12 or later.
 const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);

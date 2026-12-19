@@ -5,6 +5,12 @@
 export const SIGNING_ALG = "ES256";
 
 /**
+ * The post-quantum JWS algorithm the browser can also sign with for the server: ML-DSA-65
+ * (FIPS 204) with an `AKP` key (RFC 9964 §3, §5).
+ */
+export const ML_DSA_SIGNING_ALG = "ML-DSA-65";
+
+/**
  * The JWE key management algorithm: ECDH-ES key agreement, then AES-256 Key Wrap of the
  * content key (RFC 7518 §4.6). The recipient's key is EC P-256 (RFC 7518 §6.2).
  */
@@ -40,15 +46,17 @@ export const MESSAGES = {
 
 /**
  * The JWK members that hold private or symmetric key material (RFC 7518 §6.2.2, §6.3.2, §6.4.1;
- * RFC 8037 §2). A JWK with any of them never goes on the page, into a response or into a log.
+ * RFC 8037 §2), and `priv`, the seed of an `AKP` (ML-DSA) private key (RFC 9964 §4). A JWK with
+ * any of them never goes on the page, into a response or into a log.
  */
-export const PRIVATE_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"] as const;
+export const PRIVATE_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"] as const;
 
 /**
  * A log line with a private or symmetric JWK member as JSON, the secrets check of PLAYGROUND.md
- * ("Secrets"): `"(d|p|q|dp|dq|qi|oth|k)"[[:space:]]*:` as `grep -E`.
+ * ("Secrets"), with `priv` added for AKP keys: `"(d|p|q|dp|dq|qi|oth|k|priv)"[[:space:]]*:` as
+ * `grep -E`.
  */
-export const SECRET_LINE = /"(d|p|q|dp|dq|qi|oth|k)"\s*:/;
+export const SECRET_LINE = /"(d|p|q|dp|dq|qi|oth|k|priv)"\s*:/;
 
 /** True when `value` is an object with a private or symmetric JWK member. */
 export function hasPrivateMember(value: unknown): boolean {

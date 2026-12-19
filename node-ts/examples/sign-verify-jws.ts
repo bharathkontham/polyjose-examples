@@ -41,7 +41,7 @@ export interface Signer {
 /**
  * A key pair for a JWS algorithm (RFC 7518 §3).
  * - HS256: one random secret for both (RFC 7518 §3.2: at least as long as the hash).
- * - RS256, PS256: polyjose 0.4.0 does not generate RSA keys, so this uses the RFC 7515 A.2
+ * - RS256, PS256: polyjose 0.6.0 does not generate RSA keys, so this uses the RFC 7515 A.2
  *   test key. In your app, load your own key, for example with `jwkFromPem`.
  * - ES256/384/512, EdDSA: `jwkGenerateForAlg` makes a key on the right curve, with `alg` set.
  */

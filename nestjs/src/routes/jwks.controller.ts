@@ -8,7 +8,7 @@ import { KeyService } from "../polyjose/key.service.js";
 export class JwksController {
   constructor(private readonly keys: KeyService) {}
 
-  /** Public members only (RFC 7517 §4, RFC 7518 §6.2.1): KeyService built it with jwkToPublic. */
+  /** Public members only (RFC 7517 §4, RFC 7518 §6.2.1, RFC 9964 §3): KeyService built it with jwkToPublic. */
   @Get(".well-known/jwks.json")
   @Header("Cache-Control", "public, max-age=300")
   jwks(): JwkSetObject {

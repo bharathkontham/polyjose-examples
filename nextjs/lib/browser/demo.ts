@@ -8,7 +8,7 @@
 //
 //   PLAYGROUND ok sign/jws/ES256
 //   PLAYGROUND bad encrypt/A128KW/A256GCM: expected success, got InvalidKey
-//   POLYJOSE-PLAYGROUND: 329/330 OK
+//   POLYJOSE-PLAYGROUND: 349/350 OK
 //
 // The disabled rows (platform key store, WebCrypto non-extractable key, the deleted-key actions)
 // have no call to make, so the walk doesn't count them.
@@ -129,6 +129,19 @@ function walkSteps(logged: readonly string[], recorder?: KeyRecorder): WalkStep[
       return seen(signed.card);
     });
   }
+  // An AKP key's thumbprint covers `alg`, `kty` and `pub` (RFC 9964 §6), and it is the key's kid.
+  const mlDsa65 = SIGN_ROWS.find((row) => row.alg === "ML-DSA-65");
+  if (mlDsa65) {
+    add("keys/ml-dsa-65/create-show-sign-delete", async (log) => {
+      const key = await keyCreateTap(log, { kind: "AKP", alg: "ML-DSA-65" });
+      if (!key) return yes(false, "success", "no key");
+      const detail = await keyShowTap(log, key);
+      if (detail.thumbprint !== key.kid) return yes(false, "thumbprint = kid", "thumbprint differs");
+      const signed = await signTap(log, { op: "jwt", row: mlDsa65, key }, "sign-verify");
+      keyDeleteTap(log, [key]);
+      return seen(signed.card);
+    });
+  }
   add("keys/hs256/shared-key-has-no-public-jwk", async (log) => {
     const key = await keyCreateTap(log, { kind: "oct", alg: "HS256" });
     if (!key) return yes(false, "success", "no key");
@@ -137,7 +150,8 @@ function walkSteps(logged: readonly string[], recorder?: KeyRecorder): WalkStep[
     return yes(detail.jwk === null && detail.thumbprint === null, "no public JWK", detail.jwk === null ? "no public JWK" : "a JWK");
   });
 
-  // Server: the four crossings and the server's four refusals.
+  // Server: the five crossing buttons (crossing 1 with ES256 and with ML-DSA-65) and the server's
+  // four refusals.
   for (const action of SERVER_ACTIONS) {
     add(`server/${action.id}`, async (log) => seen(await serverTap(log, action.id, action.label, "code" in action ? action.code : undefined)));
   }
