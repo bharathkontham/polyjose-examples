@@ -12,7 +12,7 @@ Complete example apps for [polyjose](https://github.com/bharathkontham/polyjose)
 | [`ios/`](ios/README.md) | `polyjose-examples-ios`, a SwiftUI app | the `polyjose` Swift package |
 | [`android/`](android/README.md) | `polyjose-examples-android`, a Kotlin app | [`dev.polyjose:polyjose`](https://central.sonatype.com/artifact/dev.polyjose/polyjose) |
 
-Each app is organised by developer task: one example file per task, which you can read and copy on its own. Each app also runs every example as a check and reports the result, so the examples are known to work with the release they pin (polyjose **0.4.0**). The checks are the same on every platform, plus platform-key checks on iOS and Android; the NestJS service runs its own ten, and the Next.js app its own eight. [CATALOG.md](CATALOG.md) lists them.
+Each app is organised by developer task: one example file per task, which you can read and copy on its own. Each app also runs every example as a check and reports the result, so the examples are known to work with the release they pin (polyjose **0.6.0**). The checks are the same on every platform, plus platform-key checks on iOS and Android; the NestJS service runs its own twelve, and the Next.js app its own nine. [CATALOG.md](CATALOG.md) lists them.
 
 ## How do I…?
 
@@ -23,6 +23,8 @@ Each app is organised by developer task: one example file per task, which you ca
 | Reject tokens with an allow-list | [node](node/README.md#reject-tokens-with-an-allow-list) | [node-ts](node-ts/README.md#reject-tokens-with-an-allow-list) | [web](web/README.md#reject-tokens-with-an-allow-list) | [ios](ios/README.md#reject-tokens-with-an-allow-list) | [android](android/README.md#reject-tokens-with-an-allow-list) |
 | Encrypt and decrypt (JWE) | [node](node/README.md#encrypt-and-decrypt-jwe) | [node-ts](node-ts/README.md#encrypt-and-decrypt-jwe) | [web](web/README.md#encrypt-and-decrypt-jwe) | [ios](ios/README.md#encrypt-and-decrypt-jwe) | [android](android/README.md#encrypt-and-decrypt-jwe) |
 | Create keys and use a JWK Set | [node](node/README.md#create-keys-and-use-a-jwk-set) | [node-ts](node-ts/README.md#create-keys-and-use-a-jwk-set) | [web](web/README.md#create-keys-and-use-a-jwk-set) | [ios](ios/README.md#create-keys-and-use-a-jwk-set) | [android](android/README.md#create-keys-and-use-a-jwk-set) |
+| Sign and verify with ML-DSA (post-quantum) | [node](node/README.md#sign-and-verify-with-ml-dsa-post-quantum) | [node-ts](node-ts/README.md#sign-and-verify-with-ml-dsa-post-quantum) | [web](web/README.md#sign-and-verify-with-ml-dsa-post-quantum) | [ios](ios/README.md#sign-and-verify-with-ml-dsa-post-quantum) | [android](android/README.md#sign-and-verify-with-ml-dsa-post-quantum) |
+| Reuse a key object | [node](node/README.md#reuse-a-key-object) | [node-ts](node-ts/README.md#reuse-a-key-object) | [web](web/README.md#reuse-a-key-object) | [ios](ios/README.md#reuse-a-key-object) | [android](android/README.md#reuse-a-key-object) |
 | Decode a token before verifying it | [node](node/README.md#decode-a-token-before-verifying-it) | — | [web](web/README.md#decode-a-token-before-verifying-it) | [ios](ios/README.md#decode-a-token-before-verifying-it) | [android](android/README.md#decode-a-token-before-verifying-it) |
 | Use a platform key store ([checks](CATALOG.md#platform-key-checks)) | — | — | — | [ios](ios/README.md#use-a-platform-key-store) | [android](android/README.md#use-a-platform-key-store) |
 | Try every algorithm and key store in the playground | — | — | [nextjs](nextjs/README.md#the-playground) | [PLAYGROUND.md](PLAYGROUND.md) | [PLAYGROUND.md](PLAYGROUND.md) |
@@ -35,25 +37,27 @@ The platform key store examples and the playground are in the iOS and Android ap
 
 Every example passes an explicit algorithm allow-list to verify and decrypt (RFC 8725 §3.1), never accepts `alg: none`, and never logs key material. Keys are generated at run time, except two RSA keys copied from the RFCs, which are labelled **test keys, never use in production**.
 
+polyjose's ML-DSA (post-quantum) signatures come from the RustCrypto `ml-dsa` crate, which has no independent security audit, and ML-DSA tokens are large (an ML-DSA-65 signature is 3309 bytes, against 64 for ES256); the ML-DSA examples say so where they start. Every example that makes a key object (`Key`, `KeySet`) releases it.
+
 ## Run an app
 
 Each app has one command that builds it, runs every check without a user interface, and prints one line per check, then a final line:
 
 ```
-POLYJOSE-VERIFY: 34/34 PASS
+POLYJOSE-VERIFY: 47/47 PASS
 ```
 
 It exits 0 only when every check that ran passed and every check of the platform either ran or was skipped (a skip needs hardware or an OS level the device lacks). The format and the rules are in [CATALOG.md](CATALOG.md#output-and-pass-rule).
 
 | App | Needs | Run |
 |---|---|---|
-| Node.js | Node.js 22.12 or later | `cd node && npm ci --ignore-scripts && npm run verify` |
-| Node.js, TypeScript | Node.js 22.18 or later | `cd node-ts && npm ci --ignore-scripts && npm run verify` |
-| NestJS | Node.js 22.12 or later | `cd nestjs && npm ci --ignore-scripts && npm run verify` (ends `POLYJOSE-VERIFY: 10/10 PASS`) |
-| Next.js | Node.js 22.12 or later, and Google Chrome or Chromium (`CHROME` names its binary) | `cd nextjs && npm ci --ignore-scripts && npm run verify` (prints `POLYJOSE-VERIFY: 8/8 PASS`, then `POLYJOSE-PLAYGROUND: 330/330 OK`) |
-| Web | Node.js 22.12 or later, and Google Chrome (`CHROME` names its binary) | `web/run.sh` |
-| iOS | macOS with Xcode and an iOS Simulator (`DEVELOPER_DIR` selects the Xcode) | `ios/run.sh` |
-| Android | A JDK (`JAVA_HOME`) and the Android SDK with an emulator (`ANDROID_HOME`) | `android/run.sh` |
+| Node.js | Node.js 22.12 or later | `cd node && npm ci --ignore-scripts && npm run verify` (ends `POLYJOSE-VERIFY: 47/47 PASS`) |
+| Node.js, TypeScript | Node.js 22.18 or later | `cd node-ts && npm ci --ignore-scripts && npm run verify` (ends `POLYJOSE-VERIFY: 47/47 PASS`) |
+| NestJS | Node.js 22.12 or later | `cd nestjs && npm ci --ignore-scripts && npm run verify` (ends `POLYJOSE-VERIFY: 12/12 PASS`) |
+| Next.js | Node.js 22.12 or later, and Google Chrome or Chromium (`CHROME` names its binary) | `cd nextjs && npm ci --ignore-scripts && npm run verify` (prints `POLYJOSE-VERIFY: 9/9 PASS`, then `POLYJOSE-PLAYGROUND: 350/350 OK`) |
+| Web | Node.js 22.12 or later, and Google Chrome (`CHROME` names its binary) | `web/run.sh` (ends `POLYJOSE-VERIFY: 47/47 PASS`) |
+| iOS | macOS with Xcode and an iOS Simulator (`DEVELOPER_DIR` selects the Xcode) | `ios/run.sh` (57 checks; ends `POLYJOSE-VERIFY: 57/57 PASS` on the Simulator) |
+| Android | A JDK (`JAVA_HOME`) and the Android SDK with an emulator (`ANDROID_HOME`) | `android/run.sh` (57 checks; ends `POLYJOSE-VERIFY: 55/55 PASS (2 skipped)` on an emulator without StrongBox) |
 
 Each app's README says how to run it by hand as well (in a browser, from Xcode on an iPhone, from Android Studio), and what each run shows.
 

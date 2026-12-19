@@ -39,13 +39,14 @@ export class TokenService {
   }
 
   /**
-   * Validates a token (RFC 7519 §7.2) against the service's own public JWK Set: the `kid` picks
-   * the key, `allowedAlgs` is the configured keys' algorithms and never the token's (RFC 8725
-   * §3.1), and `iss` and `aud` must be ours (RFC 8725 §3.8, §3.9). `exp` is required, with the
-   * configured leeway. Rejects with a `PolyjoseError`; map it to one opaque error for the client.
+   * Validates a token (RFC 7519 §7.2) against the service's own published keys, held as a
+   * `KeySet` parsed once at boot (RFC 7517 §5): the `kid` picks the key, `allowedAlgs` is the
+   * configured keys' algorithms and never the token's (RFC 8725 §3.1), and `iss` and `aud` must
+   * be ours (RFC 8725 §3.8, §3.9). `exp` is required, with the configured leeway. Rejects with a
+   * `PolyjoseError`; map it to one opaque error for the client.
    */
   async verify(token: string): Promise<JwtVerified> {
-    return jwtVerifyWithJwks(token, this.keys.publicJwks(), {
+    return jwtVerifyWithJwks(token, this.keys.verifyKeys(), {
       allowedAlgs: this.keys.allowedAlgs(),
       issuers: [this.#issuer],
       audiences: [this.#audience],

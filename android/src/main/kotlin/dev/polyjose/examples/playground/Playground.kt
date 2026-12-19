@@ -1,12 +1,15 @@
 // The playground's shared state and its one background executor. Every polyjose call of the app
 // (the checks, every tab, the demo walk) runs on [Session.executor], never on the main thread:
 // a key with user authentication blocks its thread while the system prompt is up, and
-// `BiometricPromptAuthorizer` refuses the main thread.
+// `BiometricPromptAuthorizer` refuses the main thread. The executor's thread has an explicit
+// stack of SignVerifyMlDsa.STACK_SIZE (1 MiB), so every call made on it has the stack ML-DSA
+// needs (polyjose's SECURITY.md).
 package dev.polyjose.examples.playground
 
 import android.app.Activity
 import android.os.Build
 import dev.polyjose.BiometricPromptAuthorizer
+import dev.polyjose.examples.SignVerifyMlDsa
 import dev.polyjose.version
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -14,7 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** For the whole process: it outlives an activity that is recreated. */
 object Session {
-    val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "polyjose").apply { isDaemon = true } }
+    val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(null, r, "polyjose", SignVerifyMlDsa.STACK_SIZE).apply { isDaemon = true }
+    }
     val log = PlaygroundLog()
 
     /** The activity a per-use prompt is shown from. */

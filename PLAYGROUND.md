@@ -2,7 +2,7 @@
 
 The playground is the interactive part of the example apps. You pick an operation, a key store, an algorithm and its options, run it, and see every step: the key, where the platform says it lives, the call, the header and token, the result, and the timings. A **Try a failure** menu shows how each misuse is refused, and with which error code.
 
-This file is the contract every playground follows, for polyjose **0.4.0**: the tabs, what is enabled where (and the code a refused combination gives), the explanation texts, the log format, the secrets rule and the key names. The iOS and Android apps implement it. Most of it applies to any app: the explanation ids, the log format, the secrets rule and the **Software** column. Each platform key store is its own column, with its own notes, so a playground on another platform adds its column and notes and leaves the others as they are.
+This file is the contract every playground follows, for polyjose **0.6.0**: the tabs, what is enabled where (and the code a refused combination gives), the explanation texts, the log format, the secrets rule and the key names. The iOS and Android apps implement it. Most of it applies to any app: the explanation ids, the log format, the secrets rule and the **Software** column. Each platform key store is its own column, with its own notes, so a playground on another platform adds its column and notes and leaves the others as they are.
 
 The playground calls the same example files as the [checks](CATALOG.md): there is one implementation of each key store.
 
@@ -18,13 +18,14 @@ The playground calls the same example files as the [checks](CATALOG.md): there i
 
 **The result card** shows the token (monospaced, with a copy button) and its protected header, then the outcome: the verified `alg` and `kid` and the claims, or that the decrypted plaintext equals the input. On a failure it shows the error code and its explanation. It ends with "Key lives in: <reported value>" and the time of each step.
 
-Every polyjose call runs off the main thread: a key with user authentication shows a system prompt during the call and blocks its thread until the prompt closes.
+Every polyjose call runs off the main thread: a key with user authentication shows a system prompt during the call and blocks its thread until the prompt closes. In the iOS and Android playgrounds that thread has an explicit 1 MiB stack, because ML-DSA can need more stack than a background thread has by default (about 540 KiB in a debug build and 345 KiB in a release build, polyjose's SECURITY.md); the apps' `SignVerifyMlDsa` example shows how.
 
 ## Support matrix
 
 `✓` = enabled. A number = the lowest Android API level. `✗` = disabled: the playground shows the reason, and **Run anyway** makes the call and shows the code in the last column. The app holds this table itself, because polyjose has no "is this supported here" query; the [demo walk](#demo-walk) runs every cell, so a cell where the app and the library disagree fails the walk.
 
-- **Software** is a polyjose JWK in app memory, on any platform. polyjose 0.4.0 can't generate RSA keys, so software RS\*, PS\* and RSA-OAEP-256 use the RFC 7515 Appendix A.2 test key, labelled as one (`key.test-rsa`).
+- **Software** is a polyjose JWK in app memory, on any platform. polyjose 0.6.0 can't generate RSA keys, so software RS\*, PS\* and RSA-OAEP-256 use the RFC 7515 Appendix A.2 test key, labelled as one (`key.test-rsa`).
+- **ML-DSA** (RFC 9964) is software only: polyjose has no platform-held ML-DSA keys, so every platform key store column is ✗ with `reason.ml-dsa-software`. Its keys are `AKP` JWKs, whose private member is `priv`.
 - **iOS Keychain** and **Secure Enclave** are `AppleKey` protections (`.keychain`, `.secureEnclave`). **Android Keystore (TEE)** and **StrongBox** are `AndroidKeystoreKey` with `StrongBox.Off` and `StrongBox.Required`.
 
 ### Signing (JWS compact and JWT)
@@ -37,6 +38,7 @@ Every polyjose call runs off the main thread: a key with user authentication sho
 | RS256, PS256 | ✓ (A.2 key) | ✓ (A.2 key) | ✓ 2048/3072/4096 | ✗ | 23, 2048/3072/4096 | 28, 2048 only | `UnsupportedAlgorithm` |
 | RS384, RS512, PS384, PS512 | ✓ (A.2 key) | ✓ (A.2 key) | ✓ 2048/3072/4096 | ✗ | 23, 2048/3072/4096 | ✗ | `UnsupportedAlgorithm` |
 | EdDSA (Ed25519) | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | `UnsupportedAlgorithm` |
+| ML-DSA-44, ML-DSA-65, ML-DSA-87 | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | `UnsupportedAlgorithm` |
 
 ### Decryption (JWE compact)
 
@@ -62,6 +64,7 @@ Encryption is always done in software, to the key's public JWK. The store column
   - **On the iOS Simulator** a Secure Enclave key with any of the four flags can't be created: `AppleKey.generate` gives `UserAuthenticationRequired` at once, with no prompt. Keychain keys with the same flags are created. So on the Simulator only, the playground disables the four flags for the Secure Enclave with `reason.simulator-secure-enclave-auth`, and Run anyway gives `UserAuthenticationRequired`.
   - **One shared `LAContext`** (`option.access.shared-context`): with a flag chosen, a toggle passes the playground's one [`LAContext`](https://developer.apple.com/documentation/localauthentication/lacontext), made on first use, to the key's calls (`AppleKey.Access.context`, [`kSecUseAuthenticationContext`](https://developer.apple.com/documentation/security/ksecuseauthenticationcontext)), so after one authentication the later calls with it don't ask again.
   - **The Keys tab** shows a key's access flag only for keys made since the app started. For any other key it shows "not reported by iOS": the attributes that listing reads don't say which flag a key has.
+- **ML-DSA** has no `AppleKey`: with the Keychain or the Secure Enclave, Run anyway asks `AppleKey.generate` for an ML-DSA key and gets `UnsupportedAlgorithm`.
 - **X25519** has no Apple key type. With the Keychain or the Secure Enclave, Run anyway asks `AppleKey.generate` for an `ECDH-ES` key of 255 bits (RFC 7748 §4.1) and gets `UnsupportedAlgorithm`.
 - **[Wrong-key decryption](#wrong-key-decryption)** encrypts to the chosen key and decrypts with a new key of the same kind in the same store, which it deletes afterwards.
 - **Where a key lives** is `AppleKey.protection`, which the platform reports for the key ([`kSecAttrTokenID`](https://developer.apple.com/documentation/security/ksecattrtokenid)), not the protection asked for.
@@ -70,8 +73,9 @@ Encryption is always done in software, to the key's public JWK. The store column
 
 - **No StrongBox** ([`PackageManager.FEATURE_STRONGBOX_KEYSTORE`](https://developer.android.com/reference/android/content/pm/PackageManager)):
   - `StrongBox.Required` is ✗ with `reason.no-strongbox`; from API 28, Run anyway gives `PlatformKeyFailed`, and no key is left behind. Below API 28 the StrongBox cells are ✗ with `reason.api-level` (StrongBox needs API 28), and the library gives `UnsupportedAlgorithm` before it asks the Keystore.
-  - `StrongBox.Preferred` is enabled and labelled "falls back to the TEE; the key reports where it went": it succeeds, and `securityLevel` is not `StrongBox`: `TrustedEnvironment` on a device, `Software` on the `polyjose-api34` emulator.
+  - `StrongBox.Preferred` is enabled and labelled "falls back to the TEE; the key reports where it went": it succeeds, and `securityLevel` is not `StrongBox`: `TrustedEnvironment` on a device, `Software` on the `polyjose-api36` emulator.
   - A StrongBox cell that is ✗ in the tables gives `UnsupportedAlgorithm` under `Required`, with or without StrongBox.
+- **ML-DSA** has no `AndroidKeystoreKey`: in the Keystore and StrongBox columns, Run anyway asks `AndroidKeystoreKey.generate` for an ML-DSA key and gets `UnsupportedAlgorithm`, because the table is checked first.
 - **User authentication** ([`KeyGenParameterSpec.Builder`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec.Builder)):
   - None (`option.auth.none`): the key works whenever the app calls it.
   - Time-bound (`option.auth.time-bound`): every key kind, with a window of 10, 30 or 60 seconds. **Authenticate now** shows the framework `BiometricPrompt`, with no crypto object, and opens the window; it is a tap of its own (`op=authenticate`, see [Log](#log)).
@@ -84,35 +88,36 @@ Encryption is always done in software, to the key's public JWK. The store column
 
 ### Web notes
 
-The **Browser** column is the Next.js app's playground (`nextjs/`): `@polyjose/wasm` 0.4.0 in the page, with software keys only, and `@polyjose/node` 0.4.0 in the route handlers for the Server tab. Its matrix is `nextjs/lib/matrix.ts`, and its explanation texts are `nextjs/lib/explanations.ts`.
+The **Browser** column is the Next.js app's playground (`nextjs/`): `@polyjose/wasm` 0.6.0 in the page, with software keys only, and `@polyjose/node` 0.6.0 in the route handlers for the Server tab. Its matrix is `nextjs/lib/matrix.ts`, and its explanation texts are `nextjs/lib/explanations.ts`.
 
 - **Software keys live in page memory, and any script on the page can read them** (`note.browser`, shown at the top of the page and on the Keys tab). The result card says "Key lives in: page memory (software, readable by any script on this page)". **Delete** drops the page's reference to a key; JavaScript can't wipe the memory, and closing the tab ends it.
-- **Key stores.** The Sign, Encrypt and Keys tabs show two more store rows, **Platform key store** (`store.platform`) and **WebCrypto non-extractable key** (`store.webcrypto`), both disabled with `reason.not-in-polyjose`, "not in polyjose 0.4.0". They have no call to make, so there is no **Run anyway**, and the demo walk doesn't count them.
+- **Key stores.** The Sign, Encrypt and Keys tabs show two more store rows, **Platform key store** (`store.platform`) and **WebCrypto non-extractable key** (`store.webcrypto`), both disabled with `reason.not-in-polyjose`, "not in polyjose 0.6.0": polyjose has no browser key store, and it takes a key as a JWK or as its own key object (`Key`, `KeySet`, which keep a parsed key inside the WebAssembly module, still software in the page), never as a `CryptoKey`. They have no call to make, so there is no **Run anyway**, and the demo walk doesn't count them.
 - **RSA** is the RFC 7515 Appendix A.2 test key (`key.test-rsa`) at 2048 bits; there is no RSA size option. There are no StrongBox or user-authentication options.
-- **Algorithms beyond the tables**, all in software, which `@polyjose/wasm` 0.4.0 offers:
+- **Algorithms beyond the tables**, all in software, which `@polyjose/wasm` 0.6.0 offers:
   - signing: ES256K (`alg.ES256K`, `crv.secp256k1`; RFC 8812 §3.2), and `Ed25519`, the fully specified name of EdDSA with an Ed25519 key (`alg.Ed25519`; RFC 9864 §2.2);
   - key management: PBES2-HS256+A128KW, PBES2-HS384+A192KW and PBES2-HS512+A256KW (`alg.PBES2-*`; RFC 7518 §4.8). The password is 16 random bytes made in the page, shown like a shared key, by its length only (`key.password`).
-  - polyjose 0.4.0 refuses RSA-OAEP and RSA1_5 with `UnsupportedAlgorithm`, so they aren't rows.
+  - polyjose 0.6.0 refuses RSA-OAEP and RSA1_5 with `UnsupportedAlgorithm`, so they aren't rows.
+- **ML-DSA** (the [signing table](#signing-jws-compact-and-jwt)'s ML-DSA row; `alg.ML-DSA-44`, `alg.ML-DSA-65`, `alg.ML-DSA-87`; RFC 9964 §5): each with a new `AKP` key bound to its parameter set (RFC 9964 §3). The Sign tab and each ML-DSA result card show `note.ml-dsa`: polyjose's ML-DSA comes from the RustCrypto `ml-dsa` crate, which has no independent security audit, and its tokens are large (signatures of 2420, 3309 and 4627 bytes and public keys of 1312, 1952 and 2592 bytes for ML-DSA-44, -65 and -87, against 64 bytes for an ES256 signature). An `AKP` key has no PEM or DER form in polyjose.
 - **Failure actions.**
   - Deleted key: disabled with `reason.software-not-stored`, as for every software key.
-  - Wrong key and other algorithm allowed: disabled for RS\*, PS\* and RSA-OAEP-256 (`reason.rsa-wrong-key`, `reason.rsa-other-alg`), because the only software RSA private key is the A.2 test key and polyjose 0.4.0 can't generate another.
-  - Other algorithm allowed: disabled for EdDSA and `Ed25519` (`reason.eddsa-other-alg`), because an Ed25519 key has no other signing algorithm.
+  - Wrong key and other algorithm allowed: disabled for RS\*, PS\* and RSA-OAEP-256 (`reason.rsa-wrong-key`, `reason.rsa-other-alg`), because the only software RSA private key is the A.2 test key and polyjose 0.6.0 can't generate another.
+  - Other algorithm allowed: disabled for EdDSA and `Ed25519` (`reason.eddsa-other-alg`), because an Ed25519 key has no other signing algorithm. For ML-DSA it allows only another parameter set (ML-DSA-44 → ML-DSA-65 → ML-DSA-87 → ML-DSA-44) and ends with `AlgorithmNotAllowed`.
   - Expired always signs a JWT, whatever the operation (`reason.expired-is-jwt`).
   - A disabled action isn't a demo walk step.
-- **Decrypt-side key failures are `DecryptionFailed`.** A wrong key and a changed JWE both give `DecryptionFailed`, never a key or key-store code (`note.decrypt-failures`, on the Encrypt and Server tabs; RFC 7516 §11.5). polyjose 0.4.0 refuses a decryption key whose `kid` differs from the header's `kid` with `KeyAlgorithmMismatch` before it decrypts, so the Encrypt tab's JWEs carry no `kid`: each goes to one known key. The Server tab's JWEs keep the recipient's `kid`.
+- **Decrypt-side key failures are `DecryptionFailed`.** A wrong key and a changed JWE both give `DecryptionFailed`, never a key or key-store code (`note.decrypt-failures`, on the Encrypt and Server tabs; RFC 7516 §11.5). polyjose 0.6.0 refuses a decryption key whose `kid` differs from the header's `kid` with `KeyAlgorithmMismatch` before it decrypts, so the Encrypt tab's JWEs carry no `kid`: each goes to one known key. The Server tab's JWEs keep the recipient's `kid`.
 - **Tabs.**
-  - **Checks** runs the eight [Next.js checks](CATALOG.md#nextjs-checks), not 1–34, and has a **Run the demo walk** button.
-  - **Server** (`tab.server`), between Encrypt and Keys: the four crossings (`browser-signs`, `server-issues`, `browser-encrypts`, `server-encrypts`) and the server's four refusals, one button each. The refusals are `failure.server.alg-not-allowed` (`AlgorithmNotAllowed`), `failure.server.tampered` (`InvalidSignature`), `failure.server.none` (`AlgorithmNotAllowed`) and `failure.server.jwe-tampered` (`DecryptionFailed`).
-  - **Keys** has a "This browser" card instead of "This device": the polyjose version, the browser, whether the page is a secure context, and whether WebCrypto is present (polyjose 0.4.0 doesn't use `CryptoKey` objects). Keys are named by `kid`, not by tag or alias: an asymmetric key's RFC 7638 thumbprint, or `secret-<n>` for a shared key. The [key names](#key-names) don't apply, and there is no **Open again**, because nothing is stored.
+  - **Checks** runs the nine [Next.js checks](CATALOG.md#nextjs-checks), not 1–34, and has a **Run the demo walk** button.
+  - **Server** (`tab.server`), between Encrypt and Keys: the four crossings (`browser-signs`, `server-issues`, `browser-encrypts`, `server-encrypts`), with `browser-signs` twice (ES256, and ML-DSA-65 as `browser-signs-ml-dsa-65`), and the server's four refusals, one button each. The server's allow-list for `/api/verify` is a fixed table, ES256 for an EC key and ML-DSA-65 for an AKP key, never read from the token. The refusals are `failure.server.alg-not-allowed` (`AlgorithmNotAllowed`), `failure.server.tampered` (`InvalidSignature`), `failure.server.none` (`AlgorithmNotAllowed`) and `failure.server.jwe-tampered` (`DecryptionFailed`).
+  - **Keys** has a "This browser" card instead of "This device": the polyjose version, the browser, whether the page is a secure context, and whether WebCrypto is present (polyjose 0.6.0 doesn't use `CryptoKey` objects). Keys are named by `kid`, not by tag or alias: an asymmetric key's RFC 7638 thumbprint, or `secret-<n>` for a shared key. The [key names](#key-names) don't apply, and there is no **Open again**, because nothing is stored.
 - **Calls run on the page's thread.** No call shows a prompt, so none blocks waiting for one.
 - **Explanation ids the web adds**, besides the ids above: `error.BadRequest`, `error.BodyTooLarge`, `error.PrivateKeySent`, `error.NothingToVerify`, `error.NothingToDecrypt` and `error.BadResponse`. These are the app's own codes, not polyjose codes. The web keeps only the shared ids that apply in a browser, so it has no ids for the platform stores, their options or their refusal reasons.
-- **Log.** The format and the secrets rule are as above.
+- **Log.** The format and the secrets rule are as above, with `priv`, the seed of an `AKP` private key (RFC 9964 §4), added to the private members: the public-only gate withholds a JWK that has it, and the greps look for `"priv":` too.
   - Every line also goes to `console.log` in the page. The route handlers write their lines to the server's stdout and return them in the answer (`steps`), and the Log tab shows them under the tap: `LOG <tap>.s<n> …`. The server logs `LOG 0.1 server-keys source=… signing=<kid> decryption=<kid>` once, when it makes or reads its keys.
   - `device` has `polyjose`, `browser`, `secure-context`, `webcrypto`, `platform-key-store=false` and `non-extractable-keys=false`.
   - `input` may also carry `crossing`, `kid` and `count`; on the server it may carry `allowedAlgs` and `allowedEnc`, comma-separated. `op` adds `crossing` and `key-show`, and `failure` adds `server.alg-not-allowed`, `server.tampered`, `server.none` and `server.jwe-tampered`.
   - `key-software` may also carry `crv` and `enc`. `key-delete` is a software key the page dropped: `kid`, `alg`. `note` has `shared=true` when a shared key is shown, because a shared key has no public JWK. `error` also carries `call` (the step that failed) in the page, and `route` on the server. The server's `verify` and `decrypt` lines carry no `ms`, because its `call` lines carry the times, and its `verify` line carries `bytes` (the payload length) in place of `kid`.
   - New events: `request` (`method` and `route` in the page, `route` on the server), `response` (`status`, `ok`, `ms`), `jwks` (`keys`, the number of keys, then the JWK Set through the public-only gate), and `secrets` (`lines`, `matches`), the demo walk's last step.
-- **Demo walk.** `npm run verify` opens `/?verify=1&demo=1` in headless Chrome and prints `POLYJOSE-VERIFY: 8/8 PASS`, then `POLYJOSE-PLAYGROUND: 330/330 OK` ([CATALOG.md](CATALOG.md#nextjs-checks)). The walk covers every enabled cell and every enabled failure action of the Browser column and the rows above, then Verify and Decrypt as second taps, the Keys tab, the Server tab's eight buttons and the secrets check over its own log. A disabled cell has no call, so it isn't a step. The secrets grep also fails the run on an unhandled `PolyjoseError` in the browser console or the server output.
+- **Demo walk.** `npm run verify` opens `/?verify=1&demo=1` in headless Chrome and prints `POLYJOSE-VERIFY: 9/9 PASS`, then `POLYJOSE-PLAYGROUND: 350/350 OK` ([CATALOG.md](CATALOG.md#nextjs-checks)). The walk covers every enabled cell and every enabled failure action of the Browser column and the rows above, then Verify and Decrypt as second taps, the Keys tab (an ES256, an ML-DSA-65 and an HS256 key), the Server tab's nine buttons and the secrets check over its own log. A disabled cell has no call, so it isn't a step. The secrets grep also fails the run on an unhandled `PolyjoseError` in the browser console or the server output.
 
 ## Failure actions
 
@@ -135,9 +140,11 @@ With a software key, the two deleted-key actions are disabled with `reason.softw
 - **Software RS\*, PS\* and RSA-OAEP-256:** `failure.sign.wrong-key` and `failure.encrypt.wrong-key` are disabled with `key.test-rsa`, because the RFC 7515 Appendix A.2 test key is the only software RSA private key.
 - **EdDSA:** no other signing algorithm uses an Ed25519 key, so `failure.sign.other-alg` verifies with `["ES256"]`. The code is the same, `AlgorithmNotAllowed`, because the allow-list is checked before the key (RFC 8725 §3.1).
 
+For ML-DSA, `failure.sign.other-alg` allows only another parameter set (ML-DSA-44 → ML-DSA-65 → ML-DSA-87 → ML-DSA-44), as in the [web notes](#web-notes). The three are separate algorithms, and an AKP key's `alg` names one (RFC 9964 §3). The result card of every tap with a software ML-DSA key also shows `note.ml-dsa` (the audit and size note, under [Stores](#stores)).
+
 ### Wrong-key decryption
 
-`failure.encrypt.wrong-key` ends with `DecryptionFailed` (RFC 7516 §11.5). The playground's JWEs carry no `kid`, so polyjose doesn't refuse the key on a `kid` mismatch first: when the JWE and the key both carry a `kid` and they differ, polyjose 0.4.0 gives `KeyAlgorithmMismatch` before it decrypts (RFC 7516 §4.1.6). Which key encrypts and which decrypts is in each platform's notes ([Apple](#apple-notes), [Android](#android-notes)).
+`failure.encrypt.wrong-key` ends with `DecryptionFailed` (RFC 7516 §11.5). The playground's JWEs carry no `kid`, so polyjose doesn't refuse the key on a `kid` mismatch first: when the JWE and the key both carry a `kid` and they differ, polyjose 0.6.0 gives `KeyAlgorithmMismatch` before it decrypts (RFC 7516 §4.1.6). Which key encrypts and which decrypts is in each platform's notes ([Apple](#apple-notes), [Android](#android-notes)).
 
 ## Explanations
 
@@ -172,6 +179,9 @@ Every tab, algorithm, `enc`, curve, store, option, refusal reason, failure actio
 | `alg.ES384` | ECDSA on P-384 with SHA-384 (RFC 7518 §3.4). |
 | `alg.ES512` | ECDSA on P-521 with SHA-512 (RFC 7518 §3.4). |
 | `alg.EdDSA` | Ed25519 signatures (RFC 8037 §3.1): deterministic, with small keys. polyjose signs in software; neither key store here offers Ed25519. |
+| `alg.ML-DSA-44` | ML-DSA-44 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 2420 bytes and public keys 1312 bytes. In software only. |
+| `alg.ML-DSA-65` | ML-DSA-65 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 3309 bytes and public keys 1952 bytes. In software only. |
+| `alg.ML-DSA-87` | ML-DSA-87 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 4627 bytes and public keys 2592 bytes. In software only. |
 
 ### Key management (`alg` of a JWE)
 
@@ -219,7 +229,8 @@ Every tab, algorithm, `enc`, curve, store, option, refusal reason, failure actio
 | `store.secure-enclave` | Secure Enclave: a hardware-bound P-256 key, created inside the Secure Enclave and never exported from it; it serves ES256 and ECDH-ES. In the Simulator it is a host pass-through, not a hardware guarantee. |
 | `store.keystore` | Android Keystore (TEE): isolated from Android in the device's trusted execution environment; on an emulator the keys are software, whatever it reports. The private key can't be exported. |
 | `store.strongbox` | StrongBox: a separate hardware secure element (API 28 or later). It is slower and serves fewer algorithms: ES256, RS256 and PS256 at 2048 bits, ECDH-ES on P-256, RSA-OAEP-256 at 2048 bits. |
-| `key.test-rsa` | The RFC 7515 Appendix A.2 RSA key: a published test key, never use it in production. polyjose 0.4.0 can't generate RSA keys, so software RSA uses it. |
+| `key.test-rsa` | The RFC 7515 Appendix A.2 RSA key: a published test key, never use it in production. polyjose 0.6.0 can't generate RSA keys, so software RSA uses it. |
+| `note.ml-dsa` | polyjose's ML-DSA comes from the RustCrypto `ml-dsa` crate, which has had no independent security audit; weigh that before you rely on it. ML-DSA tokens are large: signatures are 2420, 3309 and 4627 bytes and public keys 1312, 1952 and 2592 bytes for ML-DSA-44, -65 and -87, against 64 bytes for an ES256 signature. A verifier accepts ML-DSA only when its allow-list names the parameter set, and an `AKP` key has no PEM or DER form in polyjose. |
 
 ### Options
 
@@ -247,6 +258,7 @@ Every tab, algorithm, `enc`, curve, store, option, refusal reason, failure actio
 |---|---|
 | `reason.symmetric` | Platform keys here are private keys for signatures, ECDH and RSA-OAEP-256. HMAC and AES keys stay in software. |
 | `reason.no-curve25519` | Neither key store here offers Ed25519 or X25519; they run in software. |
+| `reason.ml-dsa-software` | polyjose has no platform-held ML-DSA keys: an ML-DSA private key always lives in polyjose's memory, in software. |
 | `reason.secure-enclave-p256` | The Secure Enclave holds P-256 keys only: ES256 and ECDH-ES on P-256. |
 | `reason.strongbox-algorithms` | StrongBox serves ES256, RS256 and PS256 at 2048 bits, ECDH-ES on P-256, and RSA-OAEP-256 at 2048 bits. |
 | `reason.api-level` | Needs Android API <level>; this device runs API <current>. |
@@ -347,16 +359,16 @@ LOG 13.3 error code=UserAuthenticationRequired ms=2110
 
 Nothing the user can see or copy holds a secret: the screen, the Log tab, the mirrored system log and the explanations.
 
-- **Never shown:** private or symmetric key members (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`), content encryption keys, ECDH shared secrets, passwords, and raw library or platform error messages.
+- **Never shown:** private or symmetric key members (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, and the `priv` of an AKP key), content encryption keys, ECDH shared secrets, passwords, and raw library or platform error messages.
 - **Allowed:** public JWKs, thumbprints, tags and aliases, protected headers, tokens made from the demo payloads, decrypted demo payloads, error codes and timings.
 - **By construction:**
   - One logger takes typed fields only.
-  - Every JWK passes one public-only gate, which replaces any object with a private or symmetric member (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`) by `[withheld]`.
-  - A software oct key is shown as `kty`, `alg`, `kid` and its length only. A private EC, OKP or RSA JWK is shown only as its public JWK.
+  - Every JWK passes one public-only gate, which replaces any object with a private or symmetric member (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, `priv`) by `[withheld]`.
+  - A software oct key is shown as `kty`, `alg`, `kid` and its length only. A private EC, OKP, RSA or AKP JWK is shown only as its public JWK.
   - An error is shown and logged as its code only: the `PolyjoseError` case name in Swift, the `PolyjoseException` subclass's simple name in Kotlin, and the type name of any other error. Never its message, `detail`, `localizedDescription` or platform error text.
-- **Checked:** the demo walk includes HS256 and A256KW oct keys and the software EC and RSA keys. On iOS and Android:
+- **Checked:** the demo walk includes HS256 and A256KW oct keys and the software EC, RSA and ML-DSA keys. On iOS and Android:
   - A walk step, `secrets/no-secret-value-in-log`, collects the values of the secret members of every software key the walk makes, the "other" keys of the wrong-key actions included, and fails if any of them is in the walk's log, with each `LOG <tap>.<step> + ` continuation joined back onto its line. It logs only counts, never a value.
-  - `run.sh --playground` joins the continuations of the captured log the same way, and fails when a line matches `"(d|p|q|dp|dq|qi|oth|k)"[[:space:]]*:` (as `grep -E`) or holds the `d` value of the RFC 7515 A.2 test key, the walk's software RSA key (as `grep -F`), so the check doesn't rely on the app's own report.
+  - `run.sh --playground` joins the continuations of the captured log the same way, and fails when a line matches `"(d|p|q|dp|dq|qi|oth|k|priv)"[[:space:]]*:` (as `grep -E`) or holds the `d` value of the RFC 7515 A.2 test key, the walk's software RSA key (as `grep -F`), so the check doesn't rely on the app's own report.
 
   These checks are the checkable minimum, not the whole rule: the rule above holds for every screen and log line, also those the walk doesn't reach.
 

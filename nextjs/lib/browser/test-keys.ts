@@ -4,7 +4,7 @@
 // TEST KEY, NEVER USE IT IN PRODUCTION.
 //
 // Every other key in this app is generated in the page from the browser's random number
-// generator. This one is fixed because polyjose 0.4.0 can't generate RSA keys.
+// generator. This one is fixed because polyjose 0.6.0 can't generate RSA keys.
 import type { JwkObject } from "@polyjose/wasm";
 
 /**

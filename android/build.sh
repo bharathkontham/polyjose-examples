@@ -25,7 +25,7 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 [ -n "${POLYJOSE_SRC:-}" ] || { echo "build.sh: set POLYJOSE_SRC to a polyjose checkout" >&2; exit 2; }
 checkout=$(cd "$here" && cd "$POLYJOSE_SRC" && pwd -P)
 [ -f "$checkout/bindings/kotlin/gradlew" ] \
-  || { echo "build.sh: $POLYJOSE_SRC has no bindings/kotlin/gradlew; build.sh needs a polyjose checkout with the bindings/ layout (0.5.0 or later, or main after 0030)" >&2; exit 2; }
+  || { echo "build.sh: $POLYJOSE_SRC has no bindings/kotlin/gradlew; build.sh needs a polyjose checkout of 0.6.0 or later (the bindings/ layout, key objects and ML-DSA)" >&2; exit 2; }
 
 build_dir=${POLYJOSE_BUILD_DIR:-$here/.build}
 case "$build_dir" in /*) ;; *) build_dir=$PWD/$build_dir ;; esac

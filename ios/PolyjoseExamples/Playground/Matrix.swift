@@ -1,4 +1,4 @@
-// The playground's support matrix for polyjose 0.4.0 on iOS: which store, algorithm and option
+// The playground's support matrix for polyjose 0.6.0 on iOS: which store, algorithm and option
 // combinations are enabled, and for each disabled one its reason and the code "Run anyway" gives
 // (PLAYGROUND.md at the root of this repository, "Support matrix" and "Apple notes").
 //
@@ -69,6 +69,7 @@ enum Support: Equatable, Sendable {
 enum Matrix {
     static let signingAlgs = [
         "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA",
+        "ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
     ]
     static let keyManagementAlgs = [
         "ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A192KW", "ECDH-ES+A256KW", "RSA-OAEP-256",
@@ -109,6 +110,7 @@ enum Matrix {
     private static let p256Only = "reason.secure-enclave-p256"
     private static let symmetric = "reason.symmetric"
     private static let curve25519 = "reason.no-curve25519"
+    private static let mlDsaSoftware = "reason.ml-dsa-software"
 
     /// PLAYGROUND.md, "Signing (JWS compact and JWT)".
     private static func signingRow(_ alg: String) -> Row {
@@ -117,6 +119,8 @@ enum Matrix {
         case "ES256": return Row(software: .yes, keychain: .yes, secureEnclave: .yes)
         case "ES384", "ES512": return Row(software: .yes, keychain: .yes, secureEnclave: .no(p256Only))
         case "EdDSA": return Row(software: .yes, keychain: .no(curve25519), secureEnclave: .no(curve25519))
+        // RFC 9964: software only; polyjose has no platform-held ML-DSA keys.
+        case "ML-DSA-44", "ML-DSA-65", "ML-DSA-87": return Row(software: .yes, keychain: .no(mlDsaSoftware), secureEnclave: .no(mlDsaSoftware))
         default: return Row(software: .testKey, keychain: .yes, secureEnclave: .no(p256Only))  // RS*, PS*
         }
     }
@@ -182,9 +186,9 @@ enum Matrix {
         return .enabled(note: nil)
     }
 
-    /// The other algorithm that `failure.*.other-alg` allows instead: one of the same key type, or
-    /// for EdDSA, which no other signing algorithm shares a key with, ES256 (the allow-list is
-    /// checked before the key, RFC 8725 §3.1).
+    /// The other algorithm that `failure.*.other-alg` allows instead: one of the same key type
+    /// (for ML-DSA another parameter set, RFC 9964 §3), or for EdDSA, which no other signing
+    /// algorithm shares a key with, ES256 (the allow-list is checked before the key, RFC 8725 §3.1).
     static func otherAlg(_ alg: String) -> String {
         switch alg {
         case "ES256": return "ES384"
@@ -202,6 +206,9 @@ enum Matrix {
         case "A128GCMKW", "A192GCMKW": return "A256GCMKW"
         case "dir": return "A256KW"
         case "RSA-OAEP-256": return "ECDH-ES"
+        case "ML-DSA-44": return "ML-DSA-65"
+        case "ML-DSA-65": return "ML-DSA-87"
+        case "ML-DSA-87": return "ML-DSA-44"
         default: return alg.hasPrefix("RS") ? "RS256" : alg.hasPrefix("PS") ? "PS256" : "ES256"
         }
     }

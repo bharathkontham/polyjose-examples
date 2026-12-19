@@ -102,8 +102,8 @@ export default function KeysTab({
             <li>polyjose {device.polyjose} through @polyjose/wasm</li>
             <li>{device.browser}</li>
             <li>Secure context: {device.secureContext ? "yes" : "no"}</li>
-            <li>WebCrypto: {device.webCrypto ? "present, but polyjose 0.4.0 doesn't use CryptoKey objects" : "absent"}</li>
-            <li>Platform key store: not in polyjose 0.4.0</li>
+            <li>WebCrypto: {device.webCrypto ? "present, but polyjose 0.6.0 doesn't use CryptoKey objects" : "absent"}</li>
+            <li>Platform key store: not in polyjose 0.6.0</li>
           </ul>
         ) : (
           <p>Loading…</p>

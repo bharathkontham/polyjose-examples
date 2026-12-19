@@ -1,5 +1,5 @@
 // The support matrix of PLAYGROUND.md at the repository root ("Support matrix", "Android notes"),
-// held by the app because polyjose 0.4.0 has no "is this supported here" query. Every picker row
+// held by the app because polyjose 0.6.0 has no "is this supported here" query. Every picker row
 // of the Sign and Encrypt tabs is a cell computed here: enabled, or disabled with its reason and
 // the code "Run anyway" gives. The demo walk runs every cell, so a cell where this table and the
 // library disagree fails the walk.
@@ -90,8 +90,11 @@ object Matrix {
     const val UNSUPPORTED = "UnsupportedAlgorithm"
     const val PLATFORM_KEY_FAILED = "PlatformKeyFailed"
 
-    /** The signing algorithms, one row each (RFC 7518 §3.1, RFC 8037 §3.1). */
-    val SIGN_ALGS = listOf("HS256", "HS384", "HS512", "ES256", "ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "EdDSA")
+    /** The signing algorithms, one row each (RFC 7518 §3.1, RFC 8037 §3.1, RFC 9964 §2). */
+    val SIGN_ALGS = listOf(
+        "HS256", "HS384", "HS512", "ES256", "ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "EdDSA",
+        "ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
+    )
 
     /** The key-management algorithms of a JWE, one row each (RFC 7518 §4.1). */
     val JWE_ALGS = listOf(
@@ -115,6 +118,7 @@ object Matrix {
     const val NAMED_LEVEL_API = 31 // KeyInfo.getSecurityLevel: below it the platform doesn't name the TEE or StrongBox
 
     fun isRsaSign(alg: String) = alg.startsWith("RS") || alg.startsWith("PS")
+    fun isMlDsa(alg: String) = alg.startsWith("ML-DSA-")
     fun isEcdh(alg: String) = alg.startsWith("ECDH-ES")
     fun isOct(alg: String) = alg.startsWith("HS") || alg.startsWith("A1") || alg.startsWith("A2") || alg == "dir"
 
@@ -135,6 +139,8 @@ object Matrix {
     val PER_USE_ECDH = Reason("reason.per-use-ecdh", "per-use isn't possible for ECDH keys")
     val SYMMETRIC = Reason("reason.symmetric", "HMAC and AES keys stay in software")
     val NO_CURVE25519 = Reason("reason.no-curve25519", "no key store here offers Ed25519 or X25519")
+    /** polyjose has no platform-held ML-DSA keys (RFC 9964; polyjose's SECURITY.md). */
+    val ML_DSA_SOFTWARE = Reason("reason.ml-dsa-software", "ML-DSA keys are software only")
     val SOFTWARE_NOT_STORED = Reason("reason.software-not-stored", "a software key isn't stored")
     /** Software RSA has one private key, the RFC 7515 A.2 test key, so there is no other key. */
     val ONE_SOFTWARE_RSA_KEY = Reason("key.test-rsa", "software RSA has one key, a test key")
@@ -191,6 +197,8 @@ object Matrix {
     fun cell(store: Store, mode: StrongBoxMode, alg: String, crv: String?, rsaSize: Int, auth: Auth, device: DeviceInfo): Cell {
         if (store == Store.Software) return Cell.ok(prompted = false)
         val prompted = auth.prompted
+        // ML-DSA: no platform-held keys at all, checked before every other rule.
+        if (isMlDsa(alg)) return Cell.no(ML_DSA_SOFTWARE, UNSUPPORTED, prompted)
         val k = keySpec(alg, crv, rsaSize)
             ?: return Cell.no(if (alg == "EdDSA" || crv == "X25519") NO_CURVE25519 else SYMMETRIC, UNSUPPORTED, prompted)
         val required = store == Store.StrongBox && mode == StrongBoxMode.Required
@@ -231,8 +239,8 @@ object Matrix {
     }
 
     /**
-     * The other algorithm of the same key type, for `failure.sign.other-alg`. An Ed25519 key has
-     * no other one, so EdDSA allows ES256.
+     * The other algorithm of the same key type, for `failure.sign.other-alg`: for ML-DSA another
+     * parameter set (RFC 9964 §3). An Ed25519 key has no other one, so EdDSA allows ES256.
      */
     fun otherSignAlg(alg: String): String = when (alg) {
         "HS256" -> "HS384"
@@ -243,6 +251,9 @@ object Matrix {
         "RS384", "RS512" -> "RS256"
         "PS256" -> "PS384"
         "PS384", "PS512" -> "PS256"
+        "ML-DSA-44" -> "ML-DSA-65"
+        "ML-DSA-65" -> "ML-DSA-87"
+        "ML-DSA-87" -> "ML-DSA-44"
         else -> "ES256" // EdDSA
     }
 

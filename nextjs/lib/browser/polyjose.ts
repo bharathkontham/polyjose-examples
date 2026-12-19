@@ -7,9 +7,12 @@
 // - @polyjose/wasm fetches its WebAssembly module on the first call, checked with Subresource
 //   Integrity, so nothing runs when this module is imported. It is only called from client
 //   components, in effects and event handlers, never while the server renders the page.
-// - Private keys are plain JWK objects in page memory (polyjose 0.4.0 has no browser key store
-//   and no non-extractable WebCrypto keys), so any script on the page can read them. They are
-//   never sent, shown or logged; only their public halves leave this module's callers.
+// - Private keys are plain JWK objects in page memory, so any script on the page can read them.
+//   polyjose 0.6.0 has no browser key store and takes no WebCrypto `CryptoKey`, so it can't use a
+//   non-extractable one. (Its key objects, `Key` and `KeySet`, which this app doesn't use, keep a
+//   parsed key inside the WebAssembly module: still software in the page, not a key store.)
+//   Private keys are never sent, shown or logged; only their public halves leave this module's
+//   callers.
 // - Verify and decrypt take explicit allow-lists, never values read from the token
 //   (RFC 8725 §3.1). `none` is never accepted (RFC 8725 §3.2).
 import {
@@ -38,15 +41,15 @@ import {
 } from "@polyjose/wasm";
 
 import type { EcdhCurve, EncryptKind, KeyKind } from "../matrix";
-import { CONTENT_ENC, KEY_MANAGEMENT_ALG, PRIVATE_MEMBERS } from "../shared";
+import { CONTENT_ENC, KEY_MANAGEMENT_ALG, ML_DSA_SIGNING_ALG, PRIVATE_MEMBERS } from "../shared";
 import { RFC7515_A2_RSA_PRIVATE_JWK } from "./test-keys";
 
 export type { JsonObject, JwkObject, JwkSetObject };
 
-/** The kinds of key this app makes: two signing algorithms and one key agreement. */
-export type KeyAlg = "ES256" | "ES384" | typeof KEY_MANAGEMENT_ALG;
+/** The kinds of key the crossings make: three signing algorithms and one key agreement. */
+export type KeyAlg = "ES256" | "ES384" | typeof ML_DSA_SIGNING_ALG | typeof KEY_MANAGEMENT_ALG;
 
-const CURVE: Record<KeyAlg, EcCurve> = { ES256: "P-256", ES384: "P-384", [KEY_MANAGEMENT_ALG]: "P-256" };
+const CURVE: Record<Exclude<KeyAlg, typeof ML_DSA_SIGNING_ALG>, EcCurve> = { ES256: "P-256", ES384: "P-384", [KEY_MANAGEMENT_ALG]: "P-256" };
 
 /** A key pair in page memory. `privateKey` stays in the page; `publicKey` may be sent. */
 export interface KeyPair {
@@ -62,8 +65,9 @@ const fromUtf8 = new TextDecoder();
 /**
  * The demo walk's key recorder (PLAYGROUND.md, "Secrets"). While one is on, every key this module
  * makes adds the string values of its private and symmetric members (`d`, `p`, `q`, `dp`, `dq`,
- * `qi`, `oth`, `k`; RFC 7518 §6.2.2, §6.3.2, §6.4.1; RFC 8037 §2) to it, so the walk's last step
- * can look for the values themselves in its log, not only for the member names.
+ * `qi`, `oth`, `k`, `priv`; RFC 7518 §6.2.2, §6.3.2, §6.4.1; RFC 8037 §2; RFC 9964 §4) to it, so
+ * the walk's last step can look for the values themselves in its log, not only for the member
+ * names.
  *
  * The values stay inside the recorder: it answers with counts only, and never logs, returns or
  * shows a value.
@@ -120,11 +124,13 @@ export function publicJwk(jwk: JwkObject): Promise<JwkObject> {
 }
 
 /**
- * A new EC key for `alg` from the browser's CSPRNG (`crypto.getRandomValues`), labelled with
- * `alg`, `use` (RFC 7517 §4.4, §4.2) and its thumbprint as `kid` (RFC 7517 §4.5, RFC 7638).
+ * A new key for `alg` from the browser's CSPRNG (`crypto.getRandomValues`): an EC key
+ * (RFC 7518 §6.2), or for ML-DSA-65 an AKP key (RFC 9964 §4). It is labelled with `alg`, `use`
+ * (RFC 7517 §4.4, §4.2) and its thumbprint as `kid` (RFC 7517 §4.5, RFC 7638; for an AKP key
+ * over `alg`, `kty` and `pub`, RFC 9964 §6).
  */
 export async function generateKey(alg: KeyAlg): Promise<KeyPair> {
-  const generated = await jwkGenerateEc(CURVE[alg]);
+  const generated = alg === ML_DSA_SIGNING_ALG ? await jwkGenerateForAlg(alg) : await jwkGenerateEc(CURVE[alg]);
   record(generated);
   const kid = await thumbprint(generated);
   const privateKey: JwkObject = { ...generated, alg, use: alg === KEY_MANAGEMENT_ALG ? "enc" : "sig", kid };
@@ -307,11 +313,12 @@ function shared(jwk: JwkObject, alg: string, enc?: string): SoftwareKey {
 
 /**
  * A key for one matrix row, from the browser's CSPRNG (`crypto.getRandomValues`):
- * - a JWS key: `jwkGenerateForAlg` (RFC 7518 §6, RFC 8037 §2, RFC 8812 §3.1);
+ * - a JWS key: `jwkGenerateForAlg` (RFC 7518 §6, RFC 8037 §2, RFC 8812 §3.1), an AKP key for
+ *   ML-DSA (RFC 9964 §4) bound to its parameter set by its `alg` (RFC 9964 §3);
  * - an ECDH-ES key on a curve (RFC 7518 §4.6, §6.2; RFC 8037 §3.2);
  * - an AES key-wrap or AES-GCM key-wrap key for its `alg` (RFC 7518 §4.4, §4.7), a `dir` key of
  *   the `enc`'s size (RFC 7518 §4.5), or a PBES2 password of random bytes (RFC 7518 §4.8);
- * - RSA: the RFC 7515 A.2 test key, because polyjose 0.4.0 can't generate RSA keys.
+ * - RSA: the RFC 7515 A.2 test key, because polyjose 0.6.0 can't generate RSA keys.
  */
 export async function newSoftwareKey(request: KeyRequest): Promise<SoftwareKey> {
   switch (request.kind) {
@@ -321,6 +328,7 @@ export async function newSoftwareKey(request: KeyRequest): Promise<SoftwareKey> 
       return { ...(await asymmetric(RFC7515_A2_RSA_PRIVATE_JWK, undefined, "sig", true)), alg: request.alg };
     case "EC":
     case "OKP":
+    case "AKP":
       return asymmetric(await jwkGenerateForAlg(request.alg), request.alg, "sig", false);
     case "ecdh": {
       const crv = request.crv ?? "P-256";
@@ -377,7 +385,7 @@ export async function verifyJwt(token: string, key: JwkObject, policy: JwtKeyPol
  * `withKid` (the default), the recipient's `kid` goes into the protected header, so a recipient
  * with several keys can pick one (RFC 7516 §4.1.6).
  *
- * polyjose 0.4.0 refuses a decryption key whose `kid` differs from the header's with
+ * polyjose 0.6.0 refuses a decryption key whose `kid` differs from the header's with
  * KeyAlgorithmMismatch, before it decrypts. The playground's tabs encrypt to one known key and
  * leave `kid` out, so a wrong key fails in decryption itself, with DecryptionFailed.
  */

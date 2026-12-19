@@ -3,12 +3,22 @@
 //
 //   PASS jws/sign-verify/es256
 //   FAIL jwt/verify/rejects-expired: expected TokenExpired, got InvalidClaim
-//   POLYJOSE-VERIFY: 33/34 PASS
+//   POLYJOSE-VERIFY: 46/47 PASS
 //
 // Exits 0 only when every check that ran passed (and at least one ran). A FAIL line never
 // shows key material or token contents.
 import process from "node:process";
-import { PolyjoseError, base64urlEncode, jwkGenerateEc, jwkGenerateForAlg, jwkToPublic, version } from "@polyjose/node";
+import {
+  Key,
+  KeySet,
+  PolyjoseError,
+  base64urlDecode,
+  base64urlEncode,
+  jwkGenerateEc,
+  jwkGenerateForAlg,
+  jwkToPublic,
+  version,
+} from "@polyjose/node";
 import type { ErrorCode, JwtVerifyOptions } from "@polyjose/node";
 
 import { ALG, ENC, decrypt, encryptTo, recipientKeyPair } from "./examples/encrypt-decrypt.ts";
@@ -17,6 +27,28 @@ import { generateEcKey, pemRoundTrip, publicJwks, publicKeyOf, selectKey, thumbp
 import { signCompact, signGeneral, signingKeyPair, verifyCompact, verifyJson } from "./examples/sign-verify-jws.ts";
 import type { JwsAlg, Signer, SigningKeyPair } from "./examples/sign-verify-jws.ts";
 import { issueToken, validateToken, validateWithJwks } from "./examples/sign-verify-jwt.ts";
+import {
+  describeKey,
+  issueWithKey,
+  keyPairObjects,
+  signEach,
+  validateWithKey,
+  validateWithKeySet,
+  verifyWithKey,
+  withKey,
+  withKeySet,
+} from "./examples/reuse-key-object.ts";
+import {
+  ML_DSA_ALGS,
+  issueMlDsaToken,
+  mlDsaKeyPair,
+  publishBeside,
+  signMlDsa,
+  validateMlDsaToken,
+  validateWithMixedJwks,
+  verifyMlDsa,
+} from "./examples/sign-verify-mldsa.ts";
+import type { MlDsaAlg } from "./examples/sign-verify-mldsa.ts";
 import { RFC7638_3_1 } from "./examples/test-keys.ts";
 import { jwsRejection, jwtRejection, rejectionCode } from "./examples/verify-allow-list.ts";
 
@@ -269,6 +301,163 @@ check("jwks/select/by-kid", async () => {
   assertEq(selected.kid, "key-2", "kid");
   assertSameString(selected.x, jwks.keys[1]?.x, "x");
   assertCode(await rejectionCode(() => selectKey(jwks, { kid: "key-3" })), "NoMatchingKey");
+});
+
+// ML-DSA, post-quantum (sign-verify-mldsa.ts). Checks 35-44 are the iOS and Android
+// platform-key checks; this platform skips those numbers, so ML-DSA starts at 45.
+check("jwk/generate/akp-ml-dsa-65", async () => {
+  const { privateKey, publicKey } = await mlDsaKeyPair("ML-DSA-65");
+  assertEq(privateKey.kty, "AKP", "kty");
+  assertEq(privateKey.alg, "ML-DSA-65", "alg");
+  assert(typeof privateKey.priv === "string", "the private key has no priv");
+  assert(!Object.hasOwn(publicKey, "priv"), "the public key still has priv");
+  const pub = publicKey.pub;
+  assert(typeof pub === "string", "the public key has no pub");
+  assertSameString(pub, privateKey.pub, "pub");
+  assertEq((await base64urlDecode(pub)).length, 1952, "pub length");
+});
+
+const ML_DSA_SIGNATURE_BYTES: Record<MlDsaAlg, number> = { "ML-DSA-44": 2420, "ML-DSA-65": 3309, "ML-DSA-87": 4627 };
+for (const alg of ML_DSA_ALGS) {
+  check(`jws/sign-verify/${alg.toLowerCase()}`, async () => {
+    const { privateKey, publicKey } = await mlDsaKeyPair(alg);
+    const token = await signMlDsa(PAYLOAD, privateKey, alg);
+    const verified = await verifyMlDsa(token, publicKey, alg);
+    assertEq(verified.alg, alg, "verified alg");
+    assertBytes(verified.payload, PAYLOAD, "payload");
+    assertEq((await base64urlDecode(token.split(".")[2] ?? "")).length, ML_DSA_SIGNATURE_BYTES[alg], "signature length");
+  });
+}
+
+check("jwt/sign-verify/ml-dsa-65", async () => {
+  const { privateKey, publicKey } = await mlDsaKeyPair("ML-DSA-65");
+  const sent = claims();
+  const token = await issueMlDsaToken(sent, privateKey, "ML-DSA-65");
+  const verified = await validateMlDsaToken(token, publicKey, { alg: "ML-DSA-65", issuer: ISSUER, audience: AUDIENCE });
+  assertEq(verified.alg, "ML-DSA-65", "verified alg");
+  for (const name of CLAIM_NAMES) assertSame(verified.claims[name], sent[name], `claim ${name}`);
+});
+
+check("jws/verify/rejects-ml-dsa-not-allowed", async () => {
+  const { privateKey, publicKey } = await mlDsaKeyPair("ML-DSA-65");
+  const token = await signMlDsa(PAYLOAD, privateKey, "ML-DSA-65");
+  assertCode(await jwsRejection(token, publicKey, ["ES256"]), "AlgorithmNotAllowed");
+  assertCode(await jwsRejection(token, publicKey, ["ML-DSA-44", "ML-DSA-87"]), "AlgorithmNotAllowed");
+});
+
+check("jwt/verify-with-jwks/ml-dsa-beside-ec", async () => {
+  const ec = await jwkGenerateForAlg("ES256");
+  const { privateKey: mlDsa } = await mlDsaKeyPair("ML-DSA-65");
+  const jwks = await publishBeside([{ kid: "key-1", key: ec }, { kid: "key-2", key: mlDsa }]);
+  const options = { allowedAlgs: ["ES256", "ML-DSA-65"], issuer: ISSUER, audience: AUDIENCE };
+  const pq = await validateWithMixedJwks(await issueMlDsaToken(claims(), { ...mlDsa, kid: "key-2" }, "ML-DSA-65"), jwks, options);
+  assertEq(pq.alg, "ML-DSA-65", "ML-DSA token alg");
+  assertEq(pq.kid, "key-2", "ML-DSA token kid");
+  assertEq(pq.keyIndex, 1, "ML-DSA token keyIndex");
+  const classic = await validateWithMixedJwks(await issueToken(claims(), { ...ec, kid: "key-1" }, "ES256"), jwks, options);
+  assertEq(classic.alg, "ES256", "ES256 token alg");
+  assertEq(classic.kid, "key-1", "ES256 token kid");
+  assertEq(classic.keyIndex, 0, "ES256 token keyIndex");
+});
+
+// Key objects (reuse-key-object.ts). Every key object and key set is released in `finally`.
+check("key/from-jwk/public-members", async () => {
+  const privateJwk = await jwkGenerateForAlg("ES256");
+  const publicJwk = await jwkToPublic(privateJwk);
+  const expectedThumbprint = await thumbprint(publicJwk);
+  const { signer, verifier } = await keyPairObjects(privateJwk, "ES256");
+  try {
+    const cases: [string, Key, boolean][] = [["private", signer, true], ["public", verifier, false]];
+    for (const [name, key, isPrivate] of cases) {
+      const info = await describeKey(key);
+      assertEq(info.alg, "ES256", `${name} alg`);
+      assertEq(info.kty, "EC", `${name} kty`);
+      assertEq(info.crv, "P-256", `${name} crv`);
+      assertEq(String(info.isPrivate), String(isPrivate), `${name} isPrivate`);
+      assert(!Object.hasOwn(info.publicJwk, "d"), `the ${name} key's publicJwk has d`);
+      assertSameString(info.publicJwk.x, privateJwk.x, `${name} publicJwk x`);
+      assertSameString(info.publicJwk.y, privateJwk.y, `${name} publicJwk y`);
+      assertEq(info.thumbprint, expectedThumbprint, `${name} thumbprint`);
+    }
+  } finally {
+    signer.dispose();
+    verifier.dispose();
+  }
+});
+
+check("key/jws/sign-verify-many", async () => {
+  const { signer, verifier } = await keyPairObjects(await jwkGenerateForAlg("ES256"), "ES256");
+  try {
+    const tokens = await signEach([PAYLOAD, PAYLOAD, PAYLOAD], signer, "ES256");
+    assertEq(tokens.length, 3, "tokens");
+    for (const token of tokens) {
+      const verified = await verifyWithKey(token, verifier, "ES256");
+      assertEq(verified.alg, "ES256", "verified alg");
+      assertBytes(verified.payload, PAYLOAD, "payload");
+    }
+  } finally {
+    signer.dispose();
+    verifier.dispose();
+  }
+});
+
+check("key/jwt/sign-verify", async () => {
+  const { signer, verifier } = await keyPairObjects(await jwkGenerateForAlg("ES256"), "ES256");
+  try {
+    const sent = claims();
+    const token = await issueWithKey(sent, signer, "ES256");
+    const verified = await validateWithKey(token, verifier, { alg: "ES256", issuer: ISSUER, audience: AUDIENCE });
+    assertEq(verified.alg, "ES256", "verified alg");
+    for (const name of CLAIM_NAMES) assertSame(verified.claims[name], sent[name], `claim ${name}`);
+  } finally {
+    signer.dispose();
+    verifier.dispose();
+  }
+});
+
+check("key/from-jwk/rejects-wrong-alg", async () => {
+  const privateJwk = await jwkGenerateEc("P-256");
+  const code = await rejectionCode(async () => {
+    const key = await Key.fromJwk(privateJwk, "RS256");
+    key.dispose();
+    throw new CheckFailure("expected KeyAlgorithmMismatch, got a key object");
+  });
+  assertCode(code, "KeyAlgorithmMismatch");
+});
+
+check("key-set/from-jwks/selects-by-kid", async () => {
+  const first = await jwkGenerateForAlg("ES256");
+  const second = await jwkGenerateForAlg("ES256");
+  const jwks = await publicJwks([{ kid: "key-1", key: first }, { kid: "key-2", key: second }]);
+  const token = await withKey({ ...second, kid: "key-2" }, "ES256", (signer) => issueWithKey(claims(), signer, "ES256"));
+  const verified = await withKeySet(jwks, (keySet) =>
+    validateWithKeySet(token, keySet, { allowedAlgs: ["ES256"], issuer: ISSUER, audience: AUDIENCE }),
+  );
+  assertEq(verified.kid, "key-2", "kid");
+  assertEq(verified.keyIndex, 1, "keyIndex");
+});
+
+check("key/release/then-invalid-key", async () => {
+  const privateJwk = await jwkGenerateForAlg("ES256");
+  const jwks = await publicJwks([{ kid: "key-1", key: privateJwk }]);
+  const signer = await Key.fromJwk({ ...privateJwk, kid: "key-1" }, "ES256");
+  try {
+    const keySet = await KeySet.fromJwks(jwks);
+    try {
+      const token = await issueWithKey(claims(), signer, "ES256");
+      signer.dispose();
+      keySet.dispose();
+      signer.dispose(); // a second release does nothing
+      keySet.dispose();
+      assertCode(await rejectionCode(() => signEach([PAYLOAD], signer, "ES256")), "InvalidKey");
+      const options = { allowedAlgs: ["ES256"], issuer: ISSUER, audience: AUDIENCE };
+      assertCode(await rejectionCode(() => validateWithKeySet(token, keySet, options)), "InvalidKey");
+    } finally {
+      keySet.dispose();
+    }
+  } finally {
+    signer.dispose();
+  }
 });
 
 // --- run ------------------------------------------------------------------------------------

@@ -7,13 +7,15 @@
 //
 // The secrets scan (PLAYGROUND.md, "Secrets") reads every log entry, with its continuation parts
 // joined back, and looks for
-// - a private or symmetric JWK member as JSON (`"d":`, `"k":`, …) or an unhandled PolyjoseError;
+// - a private or symmetric JWK member as JSON (`"d":`, `"k":`, `"priv":`, …) or an unhandled
+//   PolyjoseError;
 // - the `d` of the server's two keys: this script generates them and gives them to `next start`
 //   as POLYJOSE_SERVER_JWKS, so the server runs on configured keys;
 // - the private values (`d`, `p`, `q`, `dp`, `dq`, `qi`) of the RSA test key in
 //   lib/browser/test-keys.ts.
-// The values of the keys the page makes are the demo walk's last step (lib/browser/demo.ts). Only
-// counts are printed, never a line or a value.
+// The values of the keys the page makes, the `priv` of its ML-DSA keys included, are the demo
+// walk's last step (lib/browser/demo.ts): only the page knows them, and the server has no ML-DSA
+// key. Only counts are printed, never a line or a value.
 //
 // Needs Node.js 22.12 or later, the installed packages (`npm ci --ignore-scripts`), and Google
 // Chrome or Chromium.
@@ -40,21 +42,25 @@ import { fileURLToPath } from "node:url";
 import { jwkGenerateEc } from "@polyjose/node";
 
 /** The number of `nextjs/*` checks the page runs (lib/browser/checks.ts). */
-const EXPECTED_CHECKS = 8;
+const EXPECTED_CHECKS = 9;
 
 /**
  * The number of demo walk steps (lib/browser/demo.ts), enabled cells and actions only:
- * - 15 JWS algorithms × JWS and JWT (30), and × 4 failure actions, less wrong key and other
- *   algorithm for the 6 RSA rows and other algorithm for EdDSA and Ed25519 (60 − 14 = 46);
+ * - 18 JWS algorithms (ML-DSA-44, -65 and -87 among them) × JWS and JWT (36), and × 4 failure
+ *   actions, less wrong key and other algorithm for the 6 RSA rows and other algorithm for
+ *   EdDSA and Ed25519 (72 − 14 = 58);
  * - 27 JWE key-management cells (16 of them ECDH-ES on 4 curves) × 6 `enc` (162), and × 3
  *   failure actions, less wrong key and other `alg` for RSA-OAEP-256 (81 − 2 = 79);
- * - Verify and Decrypt again (2), the Keys tab (2), the Server tab (8), and the secrets check
- *   over the walk's own log (1).
+ * - Verify and Decrypt again (2), the Keys tab (3: ES256, ML-DSA-65, HS256), the Server tab (9),
+ *   and the secrets check over the walk's own log (1).
  */
-const EXPECTED_WALK_STEPS = 330;
+const EXPECTED_WALK_STEPS = 350;
 
-/** A private or symmetric JWK member as JSON (`"d":`), or an unhandled polyjose error. */
-const SECRETS = /"(d|p|q|dp|dq|qi|oth|k)"\s*:|PolyjoseError/;
+/**
+ * A private or symmetric JWK member as JSON (`"d":`; `"priv":`, an AKP key's seed, RFC 9964 §4),
+ * or an unhandled polyjose error.
+ */
+const SECRETS = /"(d|p|q|dp|dq|qi|oth|k|priv)"\s*:|PolyjoseError/;
 
 /** The private members of the RSA test key whose values the scan looks for. */
 const RSA_PRIVATE_MEMBERS = ["d", "p", "q", "dp", "dq", "qi"];

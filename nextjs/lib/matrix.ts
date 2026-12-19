@@ -3,9 +3,10 @@
 // The tabs and the demo walk both read this table, so a cell where it and the library disagree
 // fails the walk. Nothing here calls polyjose.
 //
-// The rows are PLAYGROUND.md's Software column, plus what @polyjose/wasm 0.4.0 offers beyond
-// it (marked `addition`): ES256K, the fully specified `Ed25519` name and PBES2. polyjose 0.4.0
-// refuses RSA-OAEP (SHA-1) and RSA1_5 with UnsupportedAlgorithm, so they aren't rows.
+// The rows are PLAYGROUND.md's Software column, plus what @polyjose/wasm 0.6.0 offers beyond
+// it (marked `addition`): ES256K, the fully specified `Ed25519` name, ML-DSA-44, -65 and -87
+// (RFC 9964) and PBES2. polyjose 0.6.0 refuses RSA-OAEP (SHA-1) and RSA1_5 with
+// UnsupportedAlgorithm, so they aren't rows.
 
 /** The payload every JWS signs and every JWE encrypts (PLAYGROUND.md `option.payload`). */
 export const PAYLOAD = "polyjose example payload";
@@ -16,19 +17,22 @@ export const JWT_CLAIMS = { iss: "https://issuer.example", aud: "https://api.exa
 /** `exp` of a playground JWT: five minutes from now (RFC 7519 §4.1.4). */
 export const JWT_LIFETIME = 300;
 
-/** What a key is: a shared secret, the RSA test key, an EC key or an OKP key (RFC 7518 §6, RFC 8037 §2). */
-export type KeyKind = "oct" | "RSA" | "EC" | "OKP";
+/**
+ * What a key is: a shared secret, the RSA test key, an EC key, an OKP key or an AKP (ML-DSA) key
+ * (RFC 7518 §6, RFC 8037 §2, RFC 9964 §3).
+ */
+export type KeyKind = "oct" | "RSA" | "EC" | "OKP" | "AKP";
 
 export interface SignRow {
   readonly alg: string;
   readonly kind: KeyKind;
   /** The allow-list of `failure.sign.other-alg`: another algorithm of the same key type; absent when the action is disabled. */
   readonly other?: string;
-  /** Not in PLAYGROUND.md's Software column; offered by @polyjose/wasm 0.4.0. */
+  /** Not in PLAYGROUND.md's Software column; offered by @polyjose/wasm 0.6.0. */
   readonly addition?: true;
 }
 
-/** JWS algorithms (RFC 7518 §3, RFC 8037 §3.1, RFC 8812 §3.2, RFC 9864 §2.2). */
+/** JWS algorithms (RFC 7518 §3, RFC 8037 §3.1, RFC 8812 §3.2, RFC 9864 §2.2, RFC 9964 §5). */
 export const SIGN_ROWS: readonly SignRow[] = [
   { alg: "HS256", kind: "oct", other: "HS384" },
   { alg: "HS384", kind: "oct", other: "HS512" },
@@ -45,6 +49,11 @@ export const SIGN_ROWS: readonly SignRow[] = [
   { alg: "ES256K", kind: "EC", other: "ES256", addition: true },
   { alg: "EdDSA", kind: "OKP" },
   { alg: "Ed25519", kind: "OKP", addition: true },
+  // An AKP key is bound to one parameter set (RFC 9964 §3), so "other algorithm allowed" names
+  // another parameter set, which the verifier refuses before it looks at the key.
+  { alg: "ML-DSA-44", kind: "AKP", other: "ML-DSA-65", addition: true },
+  { alg: "ML-DSA-65", kind: "AKP", other: "ML-DSA-87", addition: true },
+  { alg: "ML-DSA-87", kind: "AKP", other: "ML-DSA-44", addition: true },
 ];
 
 /** The curves of an ECDH-ES key (`option.curve`; RFC 7518 §6.2.1.1, RFC 8037 §3.2). */
@@ -95,9 +104,10 @@ export interface Store {
 }
 
 /**
- * The key stores of the Sign, Encrypt and Keys tabs. Only software keys exist in polyjose 0.4.0
- * in a browser: there is no browser key store and no non-extractable WebCrypto key, so those
- * rows are shown disabled, with the reason, and there is nothing to "run anyway".
+ * The key stores of the Sign, Encrypt and Keys tabs. In a browser, every polyjose 0.6.0 key is a
+ * software key in the page: polyjose has no browser key store and takes no WebCrypto
+ * `CryptoKey`, so those rows are shown disabled, with the reason, and there is nothing to "run
+ * anyway".
  */
 export const STORES: readonly Store[] = [
   { id: "software", label: "Software (page memory)" },
@@ -141,7 +151,7 @@ const OTHER_ALG = new Set(["failure.sign.other-alg", "failure.encrypt.other-alg"
 /**
  * Why a failure action is disabled for one row, beyond the table above; undefined when it isn't.
  * - RSA (RS*, PS*, RSA-OAEP-256): the only software RSA private key is the RFC 7515 A.2 test key,
- *   and polyjose 0.4.0 can't generate another, so neither "wrong key" nor "other algorithm
+ *   and polyjose 0.6.0 can't generate another, so neither "wrong key" nor "other algorithm
  *   allowed" is offered.
  * - EdDSA (and its fully specified name Ed25519): an Ed25519 key has no other signing algorithm,
  *   so "other algorithm allowed" isn't offered.
@@ -159,6 +169,7 @@ export function failureDisabled(action: FailureAction, row: EncryptRow | SignRow
 /** The Server tab's crossings and refusals. Each is one round trip between the page and a route. */
 export const SERVER_ACTIONS = [
   { id: "browser-signs", label: "Browser signs, server verifies (ES256)" },
+  { id: "browser-signs-ml-dsa-65", label: "Browser signs, server verifies (ML-DSA-65)" },
   { id: "server-issues", label: "Server issues a JWT, browser verifies it with the JWKS" },
   { id: "browser-encrypts", label: "Browser encrypts, server decrypts (P-256)" },
   { id: "server-encrypts", label: "Server encrypts, browser decrypts (P-256)" },

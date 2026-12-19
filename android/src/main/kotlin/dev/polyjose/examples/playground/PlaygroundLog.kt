@@ -18,8 +18,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** The members of a private or symmetric JWK (RFC 7518 §6.2.2, §6.3.2, §6.4.1; RFC 8037 §2). */
-internal val SECRET_MEMBERS = setOf("d", "p", "q", "dp", "dq", "qi", "oth", "k")
+/**
+ * The members of a private or symmetric JWK (RFC 7518 §6.2.2, §6.3.2, §6.4.1; RFC 8037 §2;
+ * RFC 9964 §4: `priv`, the seed of an AKP key).
+ */
+internal val SECRET_MEMBERS = setOf("d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv")
 
 /** JSON text that has passed [publicOnly]: the only JSON a log line, or the screen, takes. */
 class PublicJson private constructor(val text: String) {
