@@ -4,7 +4,8 @@
 // with user authentication blocks the calling thread while its prompt is up.
 //
 // Platform keys go through the example files PlatformKeysKeystore.kt and PlatformKeysStrongBox.kt,
-// software keys through SignVerifyJws.kt, SignVerifyJwt.kt and EncryptDecrypt.kt. Every verify and
+// software keys through SignVerifyJws.kt, SignVerifyJwt.kt, SignVerifyMlDsa.kt and EncryptDecrypt.kt.
+// The executor's thread has SignVerifyMlDsa's 1 MiB stack, which ML-DSA needs. Every verify and
 // decrypt passes an explicit allow-list: the chosen algorithm (RFC 8725 §3.1), never one read from
 // the token; `none` is never offered (RFC 8725 §3.2).
 package dev.polyjose.examples.playground
@@ -16,6 +17,7 @@ import dev.polyjose.JwtVerifyOptions
 import dev.polyjose.PlatformKeyAuthorizer
 import dev.polyjose.decodeProtectedHeaderUnverified
 import dev.polyjose.examples.RFC7515_A2_RSA_PRIVATE_JWK
+import dev.polyjose.examples.SignVerifyMlDsa
 import dev.polyjose.examples.createKeystoreKey
 import dev.polyjose.examples.createStrongBoxKey
 import dev.polyjose.examples.decrypt
@@ -145,7 +147,7 @@ class SoftwareKey internal constructor(val id: Int, val alg: String, val crv: St
 
     /**
      * The values of the key's private or symmetric members (RFC 7518 §6.2.2, §6.3.2, §6.4.1;
-     * RFC 8037 §2), every string inside `oth` included: for the demo walk's secrets check only,
+     * RFC 8037 §2; RFC 9964 §4), every string inside `oth` included: for the demo walk's secrets check only,
      * which compares them with the log and never logs or shows them.
      */
     internal fun secretValues(): List<String> {
@@ -414,6 +416,7 @@ class Engine(private val log: PlaygroundLog, private val authorizers: Authorizer
         val alg = sel.alg
         val (jwk, test) = when {
             Matrix.isRsaSign(alg) || alg == "RSA-OAEP-256" -> RFC7515_A2_RSA_PRIVATE_JWK to true
+            Matrix.isMlDsa(alg) -> SignVerifyMlDsa.generateKey(alg).privateJwk to false // an AKP key (RFC 9964 §3, §4)
             sel.kind == Kind.Sign -> jwkGenerateForAlg(alg) to false // HS*, ES*, EdDSA (RFC 7518 §6, RFC 8037 §2)
             Matrix.isEcdh(alg) -> (if (sel.crv == "X25519") jwkGenerateOkp("X25519") else jwkGenerateEc(sel.crv)) to false
             else -> jwkGenerateOct(Matrix.octBytes(alg, sel.enc).toUInt()) to false // RFC 7518 §6.4
@@ -436,12 +439,13 @@ class Engine(private val log: PlaygroundLog, private val authorizers: Authorizer
             f += Field.bool("test-key", true)
             if ("key.test-rsa" !in r.notes) r.notes += "key.test-rsa"
         }
+        if (Matrix.isMlDsa(key.alg) && "note.ml-dsa" !in r.notes) r.notes += "note.ml-dsa"
         tap.keySoftware(f)
     }
 
     /**
      * The other key of a wrong-key action: a new software key of the same algorithm and curve or
-     * size. For a platform RSA key it is the RFC 7515 A.2 test key (polyjose 0.4.0 can't generate
+     * size. For a platform RSA key it is the RFC 7515 A.2 test key (polyjose 0.6.0 can't generate
      * RSA keys); a software RSA key has no other key, so that action is disabled.
      */
     private fun otherKey(tap: PlaygroundLog.Tap, r: Result, sel: Selection, mine: KeyHandle): SoftwareKey {
@@ -460,7 +464,7 @@ class Engine(private val log: PlaygroundLog, private val authorizers: Authorizer
         Matrix.keySpec(sel.alg, if (Matrix.isEcdh(sel.alg)) sel.crv else null, sel.rsaSize) ?: when {
             // X25519 isn't a Keystore curve: ask for ECDH-ES on Curve25519's size, which the library refuses.
             Matrix.isEcdh(sel.alg) -> KeySpec("ECDH-ES", 255)
-            else -> KeySpec(sel.alg, null) // HS*, EdDSA, AES key wrap, dir
+            else -> KeySpec(sel.alg, null) // HS*, EdDSA, ML-DSA, AES key wrap, dir
         }
 
     private fun createPlatform(tap: PlaygroundLog.Tap, r: Result, sel: Selection, device: DeviceInfo): KeyHandle.Platform {

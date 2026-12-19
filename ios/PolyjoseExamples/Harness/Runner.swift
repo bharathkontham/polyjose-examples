@@ -1,11 +1,11 @@
 // Runs the catalog off the main thread, prints one line per check to stdout and publishes the
 // same lines to the screen:
 //
-//   # polyjose 0.4.0 through the Polyjose Swift package, iOS 27.2 (Simulator)
+//   # polyjose 0.6.0 through the Polyjose Swift package, iOS 27.2 (Simulator)
 //   PASS jws/sign-verify/es256
 //   FAIL jwt/verify/rejects-expired: expected TokenExpired, got InvalidClaim
 //   SKIP platform-key/secure-enclave/es256-sign: no Secure Enclave on this device
-//   POLYJOSE-VERIFY: 39/40 PASS (4 skipped)
+//   POLYJOSE-VERIFY: 53/54 PASS (3 skipped)
 //
 // A FAIL line never shows key material or token contents.
 import Foundation

@@ -2,7 +2,7 @@
 // `dev.polyjose.examples.playground.`, named `<prefix><algorithm>.<n>` with `<n>` the lowest number
 // not in use (PLAYGROUND.md "Key names"). The checks' keys (`dev.polyjose.examples.check.`) are
 // never listed or deleted here. Listing reads aliases and `KeyInfo` only, which never asks the
-// user to authenticate. polyjose 0.4.0 has no "list keys by prefix" call, so the app reads the
+// user to authenticate. polyjose 0.6.0 has no "list keys by prefix" call, so the app reads the
 // platform's `KeyStore` itself.
 package dev.polyjose.examples.playground
 

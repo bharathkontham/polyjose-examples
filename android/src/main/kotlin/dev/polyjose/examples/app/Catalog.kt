@@ -1,5 +1,7 @@
 // Every check of ../CATALOG.md, in its order, run through the example files in
-// dev.polyjose.examples. Each check produces one line:
+// dev.polyjose.examples: checks 1-34 ([CHECKS]), the platform-key checks 35-44
+// ([platformKeyChecks]), then the ML-DSA and key-object checks 45-57 ([ML_DSA_AND_KEY_OBJECT_CHECKS]).
+// Each check produces one line:
 //
 //   PASS jws/sign-verify/es256
 //   FAIL jwt/verify/rejects-expired: expected TokenExpired, got InvalidClaim
@@ -13,12 +15,16 @@ import android.os.Build
 import dev.polyjose.AndroidKeystoreKey
 import dev.polyjose.JwkSelector
 import dev.polyjose.JwtVerifyOptions
+import dev.polyjose.Key
 import dev.polyjose.PolyjoseException
+import dev.polyjose.base64urlDecode
 import dev.polyjose.base64urlEncode
 import dev.polyjose.examples.JWE_ALG
 import dev.polyjose.examples.JWE_ENC
 import dev.polyjose.examples.RFC7638_3_1_JWK
 import dev.polyjose.examples.RFC7638_3_1_THUMBPRINT
+import dev.polyjose.examples.ReuseKeyObject
+import dev.polyjose.examples.SignVerifyMlDsa
 import dev.polyjose.examples.Signer
 import dev.polyjose.examples.createKeystoreKey
 import dev.polyjose.examples.createStrongBoxKey
@@ -122,6 +128,16 @@ fun claims(exp: Long = nowSec() + 300): String =
     JSONObject().put("iss", ISSUER).put("aud", AUDIENCE).put("sub", "user-123").put("exp", exp).toString()
 
 class Check(val id: String, val run: () -> Unit)
+
+/** `iss`, `aud`, `sub` and `exp` of [verified] equal those of [sent] (JSON text). */
+fun expectClaims(verified: String, sent: String) {
+    for (name in listOf("iss", "aud", "sub", "exp")) {
+        expectSame(member(verified, name), member(sent, name), "claim $name")
+    }
+}
+
+/** The number of bytes a base64url text decodes to (for public values: `pub`, a signature). */
+fun decodedSize(text: Any?): Int = base64urlDecode(text as? String ?: "").size
 
 val CHECKS: List<Check> = buildList {
     fun check(id: String, run: () -> Unit) = add(Check(id, run))
@@ -452,6 +468,160 @@ fun platformKeyChecks(env: PlatformKeyRun): List<Check> = buildList {
     }
 }
 
+// --- ML-DSA and key-object checks (SignVerifyMlDsa.kt, ReuseKeyObject.kt) --------------------
+
+/** Checks 45-57 of CATALOG.md, after the platform-key checks, in catalog order. */
+val ML_DSA_AND_KEY_OBJECT_CHECKS: List<Check> = buildList {
+    fun check(id: String, run: () -> Unit) = add(Check(id, run))
+
+    // ML-DSA (SignVerifyMlDsa.kt). Every ML-DSA call runs on that file's 1 MiB thread.
+    check("jwk/generate/akp-ml-dsa-65") {
+        val keys = SignVerifyMlDsa.generateKey("ML-DSA-65")
+        expectEq(member(keys.privateJwk, "kty"), "AKP", "kty")
+        expectEq(member(keys.privateJwk, "alg"), "ML-DSA-65", "alg")
+        expect(member(keys.privateJwk, "priv") is String, "the private key has no priv")
+        expect(!JSONObject(keys.publicJwk).has("priv"), "the public key still has priv")
+        expectSameString(member(keys.publicJwk, "pub"), member(keys.privateJwk, "pub"), "pub")
+        expectEq(decodedSize(member(keys.publicJwk, "pub")), 1952, "pub bytes")
+    }
+
+    for ((alg, signatureBytes) in listOf("ML-DSA-44" to 2420, "ML-DSA-65" to 3309, "ML-DSA-87" to 4627)) {
+        check("jws/sign-verify/${alg.lowercase(Locale.ROOT)}") {
+            val keys = SignVerifyMlDsa.generateKey(alg)
+            val token = SignVerifyMlDsa.signCompact(PAYLOAD, keys.privateJwk, alg)
+            val verified = SignVerifyMlDsa.verifyCompact(token, keys.publicJwk, listOf(alg))
+            expectEq(verified.alg, alg, "verified alg")
+            expectBytes(verified.payload, PAYLOAD, "payload")
+            expectEq(decodedSize(token.substringAfterLast('.')), signatureBytes, "signature bytes")
+        }
+    }
+
+    check("jwt/sign-verify/ml-dsa-65") {
+        val keys = SignVerifyMlDsa.generateKey("ML-DSA-65")
+        val sent = claims()
+        val token = SignVerifyMlDsa.issueToken(sent, keys.privateJwk, "ML-DSA-65")
+        val verified = SignVerifyMlDsa.validateToken(token, keys.publicJwk, "ML-DSA-65", ISSUER, AUDIENCE)
+        expectEq(verified.alg, "ML-DSA-65", "verified alg")
+        expectClaims(verified.claims, sent)
+    }
+
+    check("jws/verify/rejects-ml-dsa-not-allowed") {
+        val keys = SignVerifyMlDsa.generateKey("ML-DSA-65")
+        val token = SignVerifyMlDsa.signCompact(PAYLOAD, keys.privateJwk, "ML-DSA-65")
+        for (allowed in listOf(listOf("ES256"), listOf("ML-DSA-44", "ML-DSA-87"))) {
+            expectCode(rejectionCode { SignVerifyMlDsa.verifyCompact(token, keys.publicJwk, allowed) }, "AlgorithmNotAllowed")
+        }
+    }
+
+    check("jwt/verify-with-jwks/ml-dsa-beside-ec") {
+        val ec = jwkGenerateForAlg("ES256")
+        val mlDsa = SignVerifyMlDsa.generateKey("ML-DSA-65")
+        val jwks = publicJwks(listOf("key-1" to ec, "key-2" to mlDsa.publicJwk))
+        val allowed = listOf("ES256", "ML-DSA-65")
+        val pqToken = SignVerifyMlDsa.issueToken(claims(), withKid(mlDsa.privateJwk, "key-2"), "ML-DSA-65")
+        val byMlDsa = SignVerifyMlDsa.validateWithJwks(pqToken, jwks, allowed, ISSUER, AUDIENCE)
+        expectEq(byMlDsa.alg, "ML-DSA-65", "alg")
+        expectEq(byMlDsa.kid, "key-2", "kid")
+        expectEq(byMlDsa.keyIndex?.toInt(), 1, "keyIndex")
+        val ecToken = issueToken(claims(), withKid(ec, "key-1"), "ES256")
+        val byEc = SignVerifyMlDsa.validateWithJwks(ecToken, jwks, allowed, ISSUER, AUDIENCE)
+        expectEq(byEc.alg, "ES256", "alg")
+        expectEq(byEc.kid, "key-1", "kid")
+        expectEq(byEc.keyIndex?.toInt(), 0, "keyIndex")
+    }
+
+    // Key objects (ReuseKeyObject.kt). Every key object and key set is closed at the end of its
+    // check, also when the check fails (`use {}`, `withKey`).
+    check("key/from-jwk/public-members") {
+        val privateJwk = jwkGenerateForAlg("ES256")
+        val publicJwk = jwkToPublic(privateJwk)
+        val expectedThumbprint = thumbprint(publicJwk)
+        for ((name, source, isPrivate) in listOf(Triple("private", privateJwk, true), Triple("public", publicJwk, false))) {
+            ReuseKeyObject.withKey(source, "ES256") { key ->
+                expectEq(key.alg(), "ES256", "$name alg")
+                expectEq(key.kty(), "EC", "$name kty")
+                expectEq(key.crv(), "P-256", "$name crv")
+                expectEq(key.isPrivate(), isPrivate, "$name isPrivate")
+                val exported = key.publicJwk()
+                expect(!JSONObject(exported).has("d"), "the $name key's publicJwk has d")
+                expectSameString(member(exported, "x"), member(privateJwk, "x"), "$name publicJwk x")
+                expectSameString(member(exported, "y"), member(privateJwk, "y"), "$name publicJwk y")
+                expectEq(key.thumbprint(), expectedThumbprint, "$name thumbprint")
+            }
+        }
+    }
+
+    check("key/jws/sign-verify-many") {
+        val privateJwk = jwkGenerateForAlg("ES256")
+        ReuseKeyObject.withKey(privateJwk, "ES256") { signer ->
+            ReuseKeyObject.withKey(jwkToPublic(privateJwk), "ES256") { verifier ->
+                val tokens = ReuseKeyObject.signMany(listOf(PAYLOAD, PAYLOAD, PAYLOAD), signer, "ES256")
+                expectEq(tokens.size, 3, "tokens")
+                for (token in tokens) {
+                    val verified = ReuseKeyObject.verifyCompact(token, verifier, "ES256")
+                    expectEq(verified.alg, "ES256", "verified alg")
+                    expectBytes(verified.payload, PAYLOAD, "payload")
+                }
+            }
+        }
+    }
+
+    check("key/jwt/sign-verify") {
+        val privateJwk = jwkGenerateForAlg("ES256")
+        ReuseKeyObject.withKey(privateJwk, "ES256") { signer ->
+            ReuseKeyObject.withKey(jwkToPublic(privateJwk), "ES256") { verifier ->
+                val sent = claims()
+                val token = ReuseKeyObject.issueToken(sent, signer, "ES256")
+                val verified = ReuseKeyObject.validateToken(token, verifier, "ES256", ISSUER, AUDIENCE)
+                expectEq(verified.alg, "ES256", "verified alg")
+                expectClaims(verified.claims, sent)
+            }
+        }
+    }
+
+    check("key/from-jwk/rejects-wrong-alg") {
+        val privateJwk = jwkGenerateForAlg("ES256")
+        var made: Key? = null
+        try {
+            expectCode(rejectionCode { made = ReuseKeyObject.importKey(privateJwk, "RS256") }, "KeyAlgorithmMismatch")
+            expect(made == null, "a key object was made")
+        } finally {
+            made?.close()
+        }
+    }
+
+    check("key-set/from-jwks/selects-by-kid") {
+        val first = jwkGenerateForAlg("ES256")
+        val second = jwkGenerateForAlg("ES256")
+        ReuseKeyObject.importKeySet(publicJwks(listOf("key-1" to first, "key-2" to second))).use { keySet ->
+            val token = ReuseKeyObject.withKey(withKid(second, "key-2"), "ES256") { signer ->
+                ReuseKeyObject.issueToken(claims(), signer, "ES256")
+            }
+            val verified = ReuseKeyObject.validateWithKeySet(token, keySet, listOf("ES256"), ISSUER, AUDIENCE)
+            expectEq(verified.kid, "key-2", "kid")
+            expectEq(verified.keyIndex?.toInt(), 1, "keyIndex")
+        }
+    }
+
+    check("key/release/then-invalid-key") {
+        val privateJwk = jwkGenerateForAlg("ES256")
+        ReuseKeyObject.importKey(withKid(privateJwk, "key-1"), "ES256").use { key ->
+            ReuseKeyObject.importKeySet(publicJwks(listOf("key-1" to privateJwk))).use { keySet ->
+                val token = ReuseKeyObject.issueToken(claims(), key, "ES256")
+                key.close()
+                keySet.close()
+                key.close() // a second close does nothing
+                keySet.close()
+                expectCode(rejectionCode { ReuseKeyObject.signMany(listOf(PAYLOAD), key, "ES256") }, "InvalidKey")
+                expectCode(
+                    rejectionCode { ReuseKeyObject.validateWithKeySet(token, keySet, listOf("ES256"), ISSUER, AUDIENCE) },
+                    "InvalidKey",
+                )
+            }
+        }
+    }
+}
+
 /**
  * Deletes every key left under [CHECK_ALIAS_PREFIX], for example by a run that was killed half
  * way. Reads aliases only. Returns how many it deleted.
@@ -483,7 +653,7 @@ fun describe(e: Throwable): String = when (e) {
 fun runCatalog(info: List<String>, hasStrongBox: Boolean, emit: (String) -> Unit): Boolean {
     info.forEach { emit("# $it") }
     val env = PlatformKeyRun(run = UUID.randomUUID().toString().substring(0, 8), hasStrongBox = hasStrongBox)
-    val checks = CHECKS + platformKeyChecks(env)
+    val checks = CHECKS + platformKeyChecks(env) + ML_DSA_AND_KEY_OBJECT_CHECKS
     var passed = 0
     var failed = 0
     var skipped = 0

@@ -6,7 +6,7 @@
 // anywhere in its log.
 //
 //   WALK OK sign/jws/secure-enclave/ES384 expected=UnsupportedAlgorithm got=UnsupportedAlgorithm
-//   POLYJOSE-PLAYGROUND: 181/181 OK
+//   POLYJOSE-PLAYGROUND: 195/195 OK
 //
 // A ✓ cell must succeed and a ✗ cell runs "Run anyway" and must give the code of its row. Options
 // that need user authentication are not used, because no one is there to authenticate; creating
@@ -48,6 +48,7 @@ enum DemoWalk {
         for store in Store.allCases {
             steps.append(signCell("sign/jwt/\(store.rawValue)/ES256", KeySpec(store: store, alg: "ES256"), playground, device, jwt: true))
         }
+        steps.append(signCell("sign/jwt/software/ML-DSA-65", KeySpec(store: .software, alg: "ML-DSA-65"), playground, device, jwt: true))
 
         // Decryption: every `alg` (and curve) on every store with the default `enc`, then every
         // other `enc` with ECDH-ES+A256KW on P-256, and the RSA sizes.
@@ -77,6 +78,8 @@ enum DemoWalk {
         signFailures += [
             (.software, "HS256", .signTamper), (.software, "HS256", .signOtherAlg), (.software, "HS256", .signWrongKey),
             (.software, "EdDSA", .signOtherAlg), (.software, "PS256", .signOtherAlg), (.keychain, "RS256", .signWrongKey),
+            (.software, "ML-DSA-65", .signTamper), (.software, "ML-DSA-65", .signOtherAlg), (.software, "ML-DSA-65", .signWrongKey),
+            (.software, "ML-DSA-65", .signExpired),
         ]
         for (store, alg, failure) in signFailures where Matrix.failure(failure, store: store, alg: alg).isEnabled {
             let spec = KeySpec(store: store, alg: alg)
@@ -194,7 +197,7 @@ enum DemoWalk {
     }
 }
 
-/// The secret member values (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`) of every software key
+/// The secret member values (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, `priv`) of every software key
 /// the walk makes, for its secrets check. They are only compared with the log text: never logged,
 /// printed or shown. The walk reports counts only.
 @MainActor

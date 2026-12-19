@@ -4,14 +4,15 @@
 # every check of the catalog either ran or was skipped (CATALOG.md, "Output and pass rule").
 #
 #   ./run.sh                               against the published polyjose Swift package (the
-#                                          project's package requirement, exact 0.4.0)
+#                                          project's package requirement, exact 0.6.0)
 #   POLYJOSE_SRC=../../polyjose ./run.sh   against a local polyjose checkout (see README.md)
 #   ./run.sh --playground                  instead of the checks, the playground's demo walk
 #                                          (../PLAYGROUND.md, "Demo walk"): one `WALK` line per
 #                                          step, then `POLYJOSE-PLAYGROUND: N/M OK`. Exits 0 only
 #                                          when N = M = the walk's step count, the capture holds
 #                                          LOG lines, and no captured line (continuations joined)
-#                                          holds a private or symmetric JWK member or the `d` of
+#                                          holds a private or symmetric JWK member (an AKP `priv`
+#                                          included) or the `d` of
 #                                          the RFC 7515 A.2 test key (PLAYGROUND.md, "Secrets").
 #
 # The Simulator: a device named `polyjose-examples` on the newest installed iOS runtime, created
@@ -43,9 +44,9 @@ case "${1:-}" in
 esac
 bundle_id=dev.polyjose.examples
 device_name=polyjose-examples
-expected_checks=44 # N: the number of iOS checks CATALOG.md lists for the pinned polyjose (0.4.0)
-min_ran=34         # the checks that never skip (CATALOG.md, "Output and pass rule")
-expected_walk=181  # M: the demo walk's steps; the same on every device (a cell the device lacks runs Run anyway)
+expected_checks=57 # N: the number of iOS checks CATALOG.md lists for the pinned polyjose (0.6.0)
+min_ran=47         # checks 1-34 and 45-57, which never skip (CATALOG.md, "Output and pass rule")
+expected_walk=195  # M: the demo walk's steps; the same on every device (a cell the device lacks runs Run anyway)
 # The `d` of the RFC 7515 A.2 test key, the walk's software RSA key: a published test value, not
 # a secret. The capture must not hold it, whatever the app's own secrets check reports.
 rfc7515_a2_d=Eq5xpGnNCivDflJsRQBXHx1hdR1k6Ulwe2JZD50LpXyWPEAeP88vLNO97IjlA7_GQ5sLKMgvfTeXZx9SE-7YwVol2NXOoAJe46sui395IW_GO-pWJ1O0BkTGoVEn2bKVRUCgu-GjBVaYLU6f3l9kJfFNS3E0QbVdxzubSu3Mkqzjkn439X0M_V51gfpRLI9JYanrC4D4qAdGcopV_0ZHHzQlBjudU2QvXt4ehNYTCBr6XCLQUShb1juUO1ZdiYoFaFQT5Tw8bGUl_x_jTj3ccPDVZFD9pIuhLhBOneufuBiB4cS98l2SR_RQyGWSeWjnczT0QU91p1DhOVRuOopznQ
@@ -71,7 +72,7 @@ if [ -n "${POLYJOSE_SRC:-}" ]; then
   # Package.swift use the copied XCFramework instead of the release download.
   checkout=$(cd "$here" && cd "$POLYJOSE_SRC" && pwd -P)
   [ -f "$checkout/Package.swift" ] && [ -d "$checkout/bindings/swift/Sources/Polyjose" ] ||
-    { echo "$me: $POLYJOSE_SRC has no Package.swift and bindings/swift/Sources/Polyjose; $me needs a polyjose checkout with the bindings/ layout (0.5.0 or later, or main after 0030)" >&2; exit 2; }
+    { echo "$me: $POLYJOSE_SRC has no Package.swift and bindings/swift/Sources/Polyjose; $me needs a polyjose checkout of 0.6.0 or later (the bindings/ layout, key objects and ML-DSA)" >&2; exit 2; }
   xcframework=bindings/swift/build/PolyjoseFFI.xcframework
   [ -d "$checkout/$xcframework" ] || {
     echo "$me: $checkout/$xcframework is missing; build it in the checkout first:" >&2
@@ -281,7 +282,7 @@ if [ "$mode" = playground ]; then
     /^LOG [0-9]+\.[0-9]+ \+ / { sub(/^LOG [0-9]+\.[0-9]+ \+ /, ""); line = line $0; next }
     { if (NR > 1) print line; line = $0 }
     END { print line }' >"$joined"
-  secrets=$(grep -cE '"(d|p|q|dp|dq|qi|oth|k)"[[:space:]]*:' "$joined" || true)
+  secrets=$(grep -cE '"(d|p|q|dp|dq|qi|oth|k|priv)"[[:space:]]*:' "$joined" || true)
   test_key=$(grep -cF -- "$rfc7515_a2_d" "$joined" || true)
   log_lines=$(grep -c '^LOG ' "$joined" || true)
   echo "$me: secrets check: $secrets of $(grep -c '' "$joined") captured lines ($log_lines LOG lines, continuations joined) hold a private or symmetric JWK member, $test_key the RFC 7515 A.2 test key's d" >&2

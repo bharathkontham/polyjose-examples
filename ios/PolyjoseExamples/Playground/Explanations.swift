@@ -34,6 +34,9 @@ enum Explanations {
         "alg.ES384": "ECDSA on P-384 with SHA-384 (RFC 7518 §3.4).",
         "alg.ES512": "ECDSA on P-521 with SHA-512 (RFC 7518 §3.4).",
         "alg.EdDSA": "Ed25519 signatures (RFC 8037 §3.1): deterministic, with small keys. polyjose signs in software; neither key store here offers Ed25519.",
+        "alg.ML-DSA-44": "ML-DSA-44 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 2420 bytes and public keys 1312 bytes. In software only.",
+        "alg.ML-DSA-65": "ML-DSA-65 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 3309 bytes and public keys 1952 bytes. In software only.",
+        "alg.ML-DSA-87": "ML-DSA-87 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 4627 bytes and public keys 2592 bytes. In software only.",
 
         // Key management (`alg` of a JWE)
         "alg.ECDH-ES": "Ephemeral-static ECDH (RFC 7518 §4.6): the sender makes a one-time key pair, agrees a secret with the recipient's public key, and derives the content key from it with the Concat KDF. No encrypted key is sent.",
@@ -67,7 +70,7 @@ enum Explanations {
         "store.software": "A polyjose JWK in this app's memory (RFC 7517 §4). Every algorithm works; the private key is ordinary app data, gone when the app quits.",
         "store.keychain": "iOS Keychain: stored and protected by the OS, not hardware-bound; on iOS, code that holds the key reference can export the private key. The key stays on this device and is never synchronized.",
         "store.secure-enclave": "Secure Enclave: a hardware-bound P-256 key, created inside the Secure Enclave and never exported from it; it serves ES256 and ECDH-ES. In the Simulator it is a host pass-through, not a hardware guarantee.",
-        "key.test-rsa": "The RFC 7515 Appendix A.2 RSA key: a published test key, never use it in production. polyjose 0.4.0 can't generate RSA keys, so software RSA uses it.",
+        "key.test-rsa": "The RFC 7515 Appendix A.2 RSA key: a published test key, never use it in production. polyjose 0.6.0 can't generate RSA keys, so software RSA uses it.",
 
         // Options
         "option.payload": "A fixed demo payload, never free text, so every token here is a demo token. JWS: `polyjose example payload`. JWT: `iss`, `aud`, `sub`, and `exp` five minutes from now.",
@@ -82,6 +85,8 @@ enum Explanations {
         // Refusal reasons
         "reason.symmetric": "Platform keys here are private keys for signatures, ECDH and RSA-OAEP-256. HMAC and AES keys stay in software.",
         "reason.no-curve25519": "Neither key store here offers Ed25519 or X25519; they run in software.",
+        "note.ml-dsa": "polyjose's ML-DSA comes from the RustCrypto `ml-dsa` crate, which has had no independent security audit; weigh that before you rely on it. ML-DSA tokens are large: signatures are 2420, 3309 and 4627 bytes and public keys 1312, 1952 and 2592 bytes for ML-DSA-44, -65 and -87, against 64 bytes for an ES256 signature. A verifier accepts ML-DSA only when its allow-list names the parameter set, and an `AKP` key has no PEM or DER form in polyjose.",
+        "reason.ml-dsa-software": "polyjose has no platform-held ML-DSA keys: an ML-DSA private key always lives in polyjose's memory, in software.",
         "reason.secure-enclave-p256": "The Secure Enclave holds P-256 keys only: ES256 and ECDH-ES on P-256.",
         "reason.no-secure-enclave": "This device has no Secure Enclave.",
         "reason.no-lock-screen": "Set a screen lock first: a key that needs user authentication needs a secure lock screen.",

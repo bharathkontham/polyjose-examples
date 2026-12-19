@@ -28,6 +28,9 @@ object Explanations {
         "alg.ES384" to "ECDSA on P-384 with SHA-384 (RFC 7518 §3.4).",
         "alg.ES512" to "ECDSA on P-521 with SHA-512 (RFC 7518 §3.4).",
         "alg.EdDSA" to "Ed25519 signatures (RFC 8037 §3.1): deterministic, with small keys. polyjose signs in software; neither key store here offers Ed25519.",
+        "alg.ML-DSA-44" to "ML-DSA-44 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 2420 bytes and public keys 1312 bytes. In software only.",
+        "alg.ML-DSA-65" to "ML-DSA-65 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 3309 bytes and public keys 1952 bytes. In software only.",
+        "alg.ML-DSA-87" to "ML-DSA-87 post-quantum signatures (FIPS 204, RFC 9964 §5) with an `AKP` key bound to this one parameter set (RFC 9964 §3). Signatures are 4627 bytes and public keys 2592 bytes. In software only.",
 
         // Key management
         "alg.ECDH-ES" to "Ephemeral-static ECDH (RFC 7518 §4.6): the sender makes a one-time key pair, agrees a secret with the recipient's public key, and derives the content key from it with the Concat KDF. No encrypted key is sent.",
@@ -61,7 +64,7 @@ object Explanations {
         "store.software" to "A polyjose JWK in this app's memory (RFC 7517 §4). Every algorithm works; the private key is ordinary app data, gone when the app quits.",
         "store.keystore" to "Android Keystore (TEE): isolated from Android in the device's trusted execution environment; on an emulator the keys are software, whatever it reports. The private key can't be exported.",
         "store.strongbox" to "StrongBox: a separate hardware secure element (API 28 or later). It is slower and serves fewer algorithms: ES256, RS256 and PS256 at 2048 bits, ECDH-ES on P-256, RSA-OAEP-256 at 2048 bits.",
-        "key.test-rsa" to "The RFC 7515 Appendix A.2 RSA key: a published test key, never use it in production. polyjose 0.4.0 can't generate RSA keys, so software RSA uses it.",
+        "key.test-rsa" to "The RFC 7515 Appendix A.2 RSA key: a published test key, never use it in production. polyjose 0.6.0 can't generate RSA keys, so software RSA uses it.",
 
         // Options
         "option.payload" to "A fixed demo payload, never free text, so every token here is a demo token. JWS: `polyjose example payload`. JWT: `iss`, `aud`, `sub`, and `exp` five minutes from now.",
@@ -78,6 +81,8 @@ object Explanations {
         // Refusal reasons
         "reason.symmetric" to "Platform keys here are private keys for signatures, ECDH and RSA-OAEP-256. HMAC and AES keys stay in software.",
         "reason.no-curve25519" to "Neither key store here offers Ed25519 or X25519; they run in software.",
+        "note.ml-dsa" to "polyjose's ML-DSA comes from the RustCrypto `ml-dsa` crate, which has had no independent security audit; weigh that before you rely on it. ML-DSA tokens are large: signatures are 2420, 3309 and 4627 bytes and public keys 1312, 1952 and 2592 bytes for ML-DSA-44, -65 and -87, against 64 bytes for an ES256 signature. A verifier accepts ML-DSA only when its allow-list names the parameter set, and an `AKP` key has no PEM or DER form in polyjose.",
+        "reason.ml-dsa-software" to "polyjose has no platform-held ML-DSA keys: an ML-DSA private key always lives in polyjose's memory, in software.",
         "reason.strongbox-algorithms" to "StrongBox serves ES256, RS256 and PS256 at 2048 bits, ECDH-ES on P-256, and RSA-OAEP-256 at 2048 bits.",
         "reason.api-level" to "Needs Android API <level>; this device runs API <current>.",
         "reason.no-strongbox" to "This device has no StrongBox. `Preferred` falls back to the TEE; `Required` fails.",
