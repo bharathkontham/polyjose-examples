@@ -343,6 +343,163 @@ enum Catalog {
             }
         }
 
+        // ML-DSA (SignVerifyMlDsa.swift). Every ML-DSA call runs on that file's 1 MiB thread.
+        check("jwk/generate/akp-ml-dsa-65") {
+            let keys = try SignVerifyMlDsa.generateKey(alg: "ML-DSA-65")
+            let key = try jsonObject(keys.privateJwk)
+            try expectEqual(stringMember(key, "kty"), "AKP", "kty")
+            try expectEqual(stringMember(key, "alg"), "ML-DSA-65", "alg")
+            try expect(stringMember(key, "priv") != nil, "the private key has no priv")
+            let pub = try jsonObject(keys.publicJwk)
+            try expect(pub["priv"] == nil, "the public key still has priv")
+            try expectSameString(stringMember(pub, "pub"), stringMember(key, "pub"), "pub")
+            try expectEqual(try base64urlDecode(text: stringMember(pub, "pub") ?? "").count, 1952, "pub bytes")
+        }
+
+        for (alg, signatureBytes) in [("ML-DSA-44", 2420), ("ML-DSA-65", 3309), ("ML-DSA-87", 4627)] {
+            check("jws/sign-verify/\(alg.lowercased())") {
+                let keys = try SignVerifyMlDsa.generateKey(alg: alg)
+                let token = try SignVerifyMlDsa.signCompact(payload, privateJwk: keys.privateJwk, alg: alg)
+                let verified = try SignVerifyMlDsa.verifyCompact(token, publicJwk: keys.publicJwk, allowedAlgs: [alg])
+                try expectEqual(verified.alg, alg, "verified alg")
+                try expectSame(verified.payload, payload, "payload")
+                let signature = String(token.split(separator: ".", omittingEmptySubsequences: false).last ?? "")
+                try expectEqual(try base64urlDecode(text: signature).count, signatureBytes, "signature bytes")
+            }
+        }
+
+        check("jwt/sign-verify/ml-dsa-65") {
+            let keys = try SignVerifyMlDsa.generateKey(alg: "ML-DSA-65")
+            let sent = claims()
+            let token = try SignVerifyMlDsa.issueToken(sent, privateJwk: keys.privateJwk, alg: "ML-DSA-65")
+            let verified = try SignVerifyMlDsa.validateToken(
+                token, publicJwk: keys.publicJwk, alg: "ML-DSA-65", issuer: issuer, audience: audience)
+            try expectEqual(verified.alg, "ML-DSA-65", "verified alg")
+            try expectClaims(verified.claims, sent)
+        }
+
+        check("jws/verify/rejects-ml-dsa-not-allowed") {
+            let keys = try SignVerifyMlDsa.generateKey(alg: "ML-DSA-65")
+            let token = try SignVerifyMlDsa.signCompact(payload, privateJwk: keys.privateJwk, alg: "ML-DSA-65")
+            for allowed in [["ES256"], ["ML-DSA-44", "ML-DSA-87"]] {
+                try expectCode(VerifyAllowList.rejectionCode {
+                    _ = try SignVerifyMlDsa.verifyCompact(token, publicJwk: keys.publicJwk, allowedAlgs: allowed)
+                }, "AlgorithmNotAllowed")
+            }
+        }
+
+        check("jwt/verify-with-jwks/ml-dsa-beside-ec") {
+            let ec = try jwkGenerateForAlg(alg: "ES256")
+            let mlDsa = try SignVerifyMlDsa.generateKey(alg: "ML-DSA-65")
+            let jwks = try KeysJwks.publicJwks([("key-1", ec), ("key-2", mlDsa.publicJwk)])
+            let allowed = ["ES256", "ML-DSA-65"]
+            let pqToken = try SignVerifyMlDsa.issueToken(claims(), privateJwk: withKid(mlDsa.privateJwk, "key-2"), alg: "ML-DSA-65")
+            let byMlDsa = try SignVerifyMlDsa.validateWithJwks(pqToken, jwks: jwks, allowedAlgs: allowed, issuer: issuer, audience: audience)
+            try expectEqual(byMlDsa.alg, "ML-DSA-65", "alg")
+            try expectEqual(byMlDsa.kid, "key-2", "kid")
+            try expectEqual(byMlDsa.keyIndex, 1, "keyIndex")
+            let ecToken = try SignVerifyJwt.issueToken(claims(), signKey: withKid(ec, "key-1"), alg: "ES256")
+            let byEc = try SignVerifyMlDsa.validateWithJwks(ecToken, jwks: jwks, allowedAlgs: allowed, issuer: issuer, audience: audience)
+            try expectEqual(byEc.alg, "ES256", "alg")
+            try expectEqual(byEc.kid, "key-1", "kid")
+            try expectEqual(byEc.keyIndex, 0, "keyIndex")
+        }
+
+        // Key objects (ReuseKeyObject.swift). Every key object and key set is closed at the end of
+        // its check, also when the check fails (`withKey`, `defer`).
+        check("key/from-jwk/public-members") {
+            let privateJwk = try jwkGenerateForAlg(alg: "ES256")
+            let publicJwk = try jwkToPublic(jwk: privateJwk)
+            let expectedThumbprint = try jwkThumbprint(jwk: publicJwk)
+            let jwk = try jsonObject(privateJwk)
+            for (name, source, isPrivate) in [("private", privateJwk, true), ("public", publicJwk, false)] {
+                try ReuseKeyObject.withKey(source, alg: "ES256") { key in
+                    try expectEqual(key.alg(), "ES256", "\(name) alg")
+                    try expectEqual(key.kty(), "EC", "\(name) kty")
+                    try expectEqual(key.crv(), "P-256", "\(name) crv")
+                    try expectEqual(key.isPrivate(), isPrivate, "\(name) isPrivate")
+                    let exported = try jsonObject(key.publicJwk())
+                    try expect(exported["d"] == nil, "the \(name) key's publicJwk has d")
+                    try expectSameString(stringMember(exported, "x"), stringMember(jwk, "x"), "\(name) publicJwk x")
+                    try expectSameString(stringMember(exported, "y"), stringMember(jwk, "y"), "\(name) publicJwk y")
+                    try expectEqual(key.thumbprint(), expectedThumbprint, "\(name) thumbprint")
+                }
+            }
+        }
+
+        check("key/jws/sign-verify-many") {
+            let privateJwk = try jwkGenerateForAlg(alg: "ES256")
+            let publicJwk = try jwkToPublic(jwk: privateJwk)
+            try ReuseKeyObject.withKey(privateJwk, alg: "ES256") { signer in
+                try ReuseKeyObject.withKey(publicJwk, alg: "ES256") { verifier in
+                    let tokens = try ReuseKeyObject.signMany([payload, payload, payload], key: signer, alg: "ES256")
+                    try expectEqual(tokens.count, 3, "tokens")
+                    for token in tokens {
+                        let verified = try ReuseKeyObject.verifyCompact(token, key: verifier, alg: "ES256")
+                        try expectEqual(verified.alg, "ES256", "verified alg")
+                        try expectSame(verified.payload, payload, "payload")
+                    }
+                }
+            }
+        }
+
+        check("key/jwt/sign-verify") {
+            let privateJwk = try jwkGenerateForAlg(alg: "ES256")
+            let publicJwk = try jwkToPublic(jwk: privateJwk)
+            try ReuseKeyObject.withKey(privateJwk, alg: "ES256") { signer in
+                try ReuseKeyObject.withKey(publicJwk, alg: "ES256") { verifier in
+                    let sent = claims()
+                    let token = try ReuseKeyObject.issueToken(sent, key: signer, alg: "ES256")
+                    let verified = try ReuseKeyObject.validateToken(token, key: verifier, alg: "ES256", issuer: issuer, audience: audience)
+                    try expectEqual(verified.alg, "ES256", "verified alg")
+                    try expectClaims(verified.claims, sent)
+                }
+            }
+        }
+
+        check("key/from-jwk/rejects-wrong-alg") {
+            let privateJwk = try jwkGenerateForAlg(alg: "ES256")
+            var made: Key?
+            defer { made?.close() }
+            try expectCode(VerifyAllowList.rejectionCode {
+                made = try ReuseKeyObject.importKey(privateJwk, alg: "RS256")
+            }, "KeyAlgorithmMismatch")
+            try expect(made == nil, "a key object was made")
+        }
+
+        check("key-set/from-jwks/selects-by-kid") {
+            let first = try jwkGenerateForAlg(alg: "ES256")
+            let second = try jwkGenerateForAlg(alg: "ES256")
+            let keySet = try ReuseKeyObject.importKeySet(KeysJwks.publicJwks([("key-1", first), ("key-2", second)]))
+            defer { keySet.close() }
+            let token = try ReuseKeyObject.withKey(withKid(second, "key-2"), alg: "ES256") { signer in
+                try ReuseKeyObject.issueToken(claims(), key: signer, alg: "ES256")
+            }
+            let verified = try ReuseKeyObject.validateWithKeySet(
+                token, keySet: keySet, allowedAlgs: ["ES256"], issuer: issuer, audience: audience)
+            try expectEqual(verified.kid, "key-2", "kid")
+            try expectEqual(verified.keyIndex, 1, "keyIndex")
+        }
+
+        check("key/release/then-invalid-key") {
+            let privateJwk = try jwkGenerateForAlg(alg: "ES256")
+            let key = try ReuseKeyObject.importKey(withKid(privateJwk, "key-1"), alg: "ES256")
+            defer { key.close() }
+            let keySet = try ReuseKeyObject.importKeySet(KeysJwks.publicJwks([("key-1", privateJwk)]))
+            defer { keySet.close() }
+            let token = try ReuseKeyObject.issueToken(claims(), key: key, alg: "ES256")
+            key.close()
+            keySet.close()
+            key.close()  // a second close does nothing
+            keySet.close()
+            try expectCode(VerifyAllowList.rejectionCode {
+                _ = try ReuseKeyObject.signMany([payload], key: key, alg: "ES256")
+            }, "InvalidKey")
+            try expectCode(VerifyAllowList.rejectionCode {
+                _ = try ReuseKeyObject.validateWithKeySet(token, keySet: keySet, allowedAlgs: ["ES256"], issuer: issuer, audience: audience)
+            }, "InvalidKey")
+        }
+
         return checks
     }
 }

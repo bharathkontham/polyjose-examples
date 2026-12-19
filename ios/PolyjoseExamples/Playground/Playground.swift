@@ -395,6 +395,7 @@ final class Playground: ObservableObject {
     private func logSoftware(_ tap: Tap, _ key: SoftwareKey) {
         tap.log(.keySoftware(key.summary))
         if key.summary.testKey { tap.log(.note("key.test-rsa")) }
+        if key.alg.hasPrefix("ML-DSA") { tap.log(.note("note.ml-dsa")) }
         if let jwk = key.publicJwk { tap.log(.jwk(publicOnly(jwk))) }
     }
 
@@ -536,20 +537,23 @@ final class Playground: ObservableObject {
     var lastCreatedTag: String? { createdTags.last }
     func createdTags(since index: Int) -> [String] { Array(createdTags[index...]) }
 
-    /// Passes a private EC JWK, a symmetric `oct` JWK and a public JWK through the public-only gate
-    /// and logs what it lets through: `true` when it withholds the first two and shows the third.
+    /// Passes a private EC JWK, a symmetric `oct` JWK, a private ML-DSA (AKP) JWK and a public JWK
+    /// through the public-only gate and logs what it lets through: `true` when it withholds the
+    /// first three and shows the fourth.
     func secretsGateWithholds() async -> Bool {
         let tap = log.begin("Secrets gate")
-        let keys = await offMain { () -> (String, String, String) in
+        let keys = await offMain { () -> (String, String, String, String) in
             let ec = try jwkGenerateEc(crv: "P-256")
-            return (ec, try jwkGenerateOct(lenBytes: 32), try jwkToPublic(jwk: ec))
+            let akp = try SignVerifyMlDsa.generateKey(alg: "ML-DSA-44").privateJwk
+            return (ec, try jwkGenerateOct(lenBytes: 32), akp, try jwkToPublic(jwk: ec))
         }
-        guard case .success(let (ec, oct, ecPublic)) = keys.result else { return false }
+        guard case .success(let (ec, oct, akp, ecPublic)) = keys.result else { return false }
         softwareKeyMade?(ec)
         softwareKeyMade?(oct)
-        let gated = [publicOnly(ec), publicOnly(oct), publicOnly(ecPublic)]
+        softwareKeyMade?(akp)
+        let gated = [publicOnly(ec), publicOnly(oct), publicOnly(akp), publicOnly(ecPublic)]
         gated.forEach { tap.log(.jwk($0)) }
-        return gated[0].text == "[withheld]" && gated[1].text == "[withheld]" && gated[2].text.contains("\"x\"")
+        return gated[0..<3].allSatisfy { $0.text == "[withheld]" } && gated[3].text.contains("\"x\"")
     }
 
     /// The one shared `LAContext`, made on first use.

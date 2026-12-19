@@ -4,7 +4,8 @@
 //   PlatformKeysSecureEnclave.swift, the same functions the checks use.
 // - Software keys come from SignVerifyJws.swift, EncryptDecrypt.swift and TestKeys.swift, or from
 //   polyjose directly where no example covers the key (an `oct` key for a JWE `alg`).
-// - Every call runs off the main thread (`offMain`, a `Task.detached`): a key with user
+// - Every call runs off the main thread (`offMain`, a `Task.detached` that runs the call on a
+//   thread with SignVerifyMlDsa's 1 MiB stack, which ML-DSA needs): a key with user
 //   authentication shows a system prompt during the call and blocks its thread until it closes.
 // - Durations come from `ContinuousClock`, a monotonic clock; they are shown, never checked.
 import Foundation
@@ -19,12 +20,13 @@ struct Timed<T: Sendable>: Sendable {
     let ms: Int
 }
 
-/// Runs `body` in a detached task and measures it with the monotonic clock.
+/// Runs `body` in a detached task, on a thread with a stack large enough for ML-DSA
+/// (`SignVerifyMlDsa.onLargeStack`), and measures it with the monotonic clock.
 func offMain<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async -> Timed<T> {
     await Task.detached(priority: .userInitiated) {
         let clock = ContinuousClock()
         let start = clock.now
-        let result = Result { try body() }
+        let result = Result { try SignVerifyMlDsa.onLargeStack(body) }
         let elapsed = (clock.now - start).components
         return Timed(result: result, ms: Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000))
     }.value
@@ -134,9 +136,13 @@ struct SoftwareKey: Sendable, Identifiable, CustomStringConvertible, CustomDebug
 }
 
 enum SoftwareKeys {
-    /// A signing key for `alg` (RFC 7518 §3; RFC 8037 §3.1), through SignVerifyJws.signingKeyPair:
-    /// HS* a random secret, ES* and EdDSA a random key pair, RS* and PS* the RFC 7515 A.2 test key.
+    /// A signing key for `alg` (RFC 7518 §3; RFC 8037 §3.1; RFC 9964 §3), through
+    /// SignVerifyJws.signingKeyPair: HS* a random secret, ES* and EdDSA a random key pair, RS* and
+    /// PS* the RFC 7515 A.2 test key; ML-DSA a random AKP key through SignVerifyMlDsa.generateKey.
     static func signing(alg: String, kid: String) throws -> SoftwareKey {
+        if alg.hasPrefix("ML-DSA") {
+            return try make(kid: kid, alg: alg, crv: nil, secret: SignVerifyMlDsa.generateKey(alg: alg).privateJwk, symmetric: false)
+        }
         let pair = try SignVerifyJws.signingKeyPair(alg: alg)
         return try make(kid: kid, alg: alg, crv: nil, secret: pair.signKey, symmetric: alg.hasPrefix("HS"))
     }

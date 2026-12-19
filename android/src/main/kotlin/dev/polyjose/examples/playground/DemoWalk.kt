@@ -200,6 +200,10 @@ class DemoWalk(private val p: Playground, private val emit: (String) -> Unit) {
             if (!sel.cell(d).enabled) continue
             for (f in Failure.values().filter { it.kind == Kind.Sign }) failureStep(sel, f, d)
         }
+        // Software ML-DSA-65 (section 1 already signed a JWT with it): the four actions a software
+        // key can run. other-alg allows ML-DSA-87, another parameter set (RFC 9964 §3).
+        val mlDsa = Selection(Kind.Sign, jwt = true, store = Store.Software, alg = "ML-DSA-65")
+        for (f in listOf(Failure.SignTamper, Failure.SignOtherAlg, Failure.SignWrongKey, Failure.SignExpired)) failureStep(mlDsa, f, d)
         val encryptKeys = listOf(
             Triple(Store.Software, "ECDH-ES+A256KW", "P-256"), Triple(Store.Software, "ECDH-ES", "X25519"), Triple(Store.Software, "A256KW", "P-256"),
             Triple(Store.Software, "A128GCMKW", "P-256"), Triple(Store.Software, "dir", "P-256"), Triple(Store.Software, "RSA-OAEP-256", "P-256"),

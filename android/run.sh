@@ -13,14 +13,15 @@
 #                                          when N = M (the walk's own secrets step, which looks for
 #                                          the secret values of its software keys in the log, is
 #                                          one of them), no captured POLYJOSE line holds a private
-#                                          or symmetric JWK member, and the capture doesn't hold the
-#                                          `d` value of the RFC 7515 A.2 test key. The whole capture
-#                                          is kept in build/playground-logcat.txt.
+#                                          or symmetric JWK member (an AKP `priv` included), and the
+#                                          capture doesn't hold the `d` value of the RFC 7515 A.2
+#                                          test key. The whole capture is kept in
+#                                          build/playground-logcat.txt.
 #
 # Which device it runs on:
 #   ANDROID_SERIAL set   that device: a phone over USB, or an emulator you started (`adb devices`
 #                        lists the serials). run.sh never stops it.
-#   otherwise            the emulator running the AVD named POLYJOSE_AVD (default polyjose-api34).
+#   otherwise            the emulator running the AVD named POLYJOSE_AVD (default polyjose-api36).
 #                        When none is running, run.sh starts that AVD without a window, on console
 #                        port POLYJOSE_EMULATOR_PORT (default 5580, serial emulator-5580), and stops
 #                        that emulator, and only that one, when it ends.
@@ -45,9 +46,9 @@ esac
 app_id=dev.polyjose.examples
 activity=$app_id/.app.MainActivity
 apk=build/outputs/apk/debug/polyjose-examples-android-debug.apk
-expected_checks=44 # N: the number of Android checks CATALOG.md lists for the pinned polyjose (0.4.0)
-min_ran=34         # checks 1-34 never skip, so at least that many must run
-avd=${POLYJOSE_AVD:-polyjose-api34}
+expected_checks=57 # N: the number of Android checks CATALOG.md lists for the pinned polyjose (0.6.0)
+min_ran=47         # checks 1-34 and 45-57 never skip, so at least that many must run
+avd=${POLYJOSE_AVD:-polyjose-api36}
 port=${POLYJOSE_EMULATOR_PORT:-5580}
 if [ "$mode" = playground ]; then timeout=${POLYJOSE_TIMEOUT:-900}; else timeout=${POLYJOSE_TIMEOUT:-300}; fi
 boot_timeout=${POLYJOSE_BOOT_TIMEOUT:-300}
@@ -165,7 +166,7 @@ playground_walk() {
   else
     echo "==> secrets check: the RFC 7515 A.2 test key's d value is not in the capture" >&2
   fi
-  secrets=$(printf '%s\n' "$joined" | grep -E '"(d|p|q|dp|dq|qi|oth|k)"[[:space:]]*:' || true)
+  secrets=$(printf '%s\n' "$joined" | grep -E '"(d|p|q|dp|dq|qi|oth|k|priv)"[[:space:]]*:' || true)
   if [ -n "$secrets" ]; then
     echo "run.sh: the secrets check found $(printf '%s\n' "$secrets" | grep -c '') captured lines with a private or symmetric JWK member" >&2
     status=1
@@ -271,7 +272,7 @@ if [[ "$result" =~ ^POLYJOSE-VERIFY:\ ([0-9]+)/([0-9]+)\ PASS(\ \(([0-9]+)\ skip
   fi
   [ "$((ran + skip_lines))" = "$expected_checks" ] \
     || echo "run.sh: $ran checks ran and $skip_lines were skipped; CATALOG.md lists $expected_checks" >&2
-  [ "$ran" -ge "$min_ran" ] || echo "run.sh: $ran checks ran; checks 1-$min_ran never skip" >&2
+  [ "$ran" -ge "$min_ran" ] || echo "run.sh: $ran checks ran; checks 1-34 and 45-57, $min_ran in all, never skip" >&2
   [ "$passed" = "$ran" ] && [ "$((ran + skip_lines))" = "$expected_checks" ] && [ "$ran" -ge "$min_ran" ] && exit 0
 else
   echo "run.sh: unexpected final line: $result" >&2

@@ -18,8 +18,8 @@ import Polyjose
 // MARK: - The secrets gate
 
 /// The JWK members that are private or symmetric key material (RFC 7518 §6.2.2, §6.3.2, §6.4.1;
-/// RFC 8037 §2).
-let secretMembers: Set<String> = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"]
+/// RFC 8037 §2; RFC 9964 §4: `priv`, the seed of an AKP key).
+let secretMembers: Set<String> = ["d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"]
 
 /// JSON text that is safe to show: every object holding a private or symmetric member is replaced
 /// by `"[withheld]"` (PLAYGROUND.md, "Secrets"). Text that isn't a JSON object or array is withheld
