@@ -10,8 +10,8 @@ import { spawn, spawnSync } from "node:child_process";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-/** The number of Node.js checks CATALOG.md lists for the pinned polyjose version (0.4.0). */
-const EXPECTED_CHECKS = 34;
+/** The number of Node.js checks CATALOG.md lists for the pinned polyjose version (0.6.0). */
+const EXPECTED_CHECKS = 47;
 
 const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 22 || (major === 22 && minor < 12)) {

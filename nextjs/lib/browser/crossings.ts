@@ -1,10 +1,10 @@
 "use client";
 
 // The four crossings between the browser (@polyjose/wasm) and the server (@polyjose/node), one
-// function each. The checks and the Server tab call them. A crossing logs every step on both
+// function each (crossing 1 signs with ES256 or ML-DSA-65). The checks and the Server tab call them. A crossing logs every step on both
 // sides to a TapLog: the browser's lines as `LOG <tap>.<n> …` and the server's, returned in its
 // answer, as `LOG <tap>.s<n> …`.
-import { AUDIENCE, CONTENT_ENC, ISSUER, MESSAGES, KEY_MANAGEMENT_ALG, SIGNING_ALG, type ServerAnswer } from "../shared";
+import { AUDIENCE, CONTENT_ENC, ISSUER, MESSAGES, KEY_MANAGEMENT_ALG, ML_DSA_SIGNING_ALG, SIGNING_ALG, type ServerAnswer } from "../shared";
 import {
   decrypt,
   encrypt,
@@ -101,9 +101,14 @@ function serverRefusal(code: string, token?: string): Refusal {
 /** The variants of crossing 1: the valid token, and the server's three JWS refusals. */
 export type SignVariant = "valid" | "alg-not-allowed" | "tampered" | "none";
 
+/** The algorithms the browser signs crossing 1 with, each one the server allows for its key type. */
+export type CrossingSigningAlg = typeof SIGNING_ALG | typeof ML_DSA_SIGNING_ALG;
+
 /**
- * Crossing 1: the browser signs a compact JWS and the server verifies it with the browser's
- * public JWK and its own allow-list (ES256 only). The variants are the failure actions:
+ * Crossing 1: the browser signs a compact JWS with `signingAlg` (ES256, or ML-DSA-65 with an
+ * AKP key, RFC 9964 §5) and the server verifies it with the browser's public JWK and its own
+ * allow-list: ES256 only for an EC key, ML-DSA-65 only for an AKP key. The variants are the
+ * failure actions, each with an EC key:
  * - `alg-not-allowed`: signed with ES384, which the server doesn't allow → AlgorithmNotAllowed;
  * - `tampered`: one payload character changed after signing → InvalidSignature;
  * - `none`: an Unsecured JWS, `alg: none` → AlgorithmNotAllowed (RFC 8725 §3.2).
@@ -111,8 +116,9 @@ export type SignVariant = "valid" | "alg-not-allowed" | "tampered" | "none";
 export async function browserSignsServerVerifies(
   log: TapLog,
   variant: SignVariant = "valid",
+  signingAlg: CrossingSigningAlg = SIGNING_ALG,
 ): Promise<Outcome<{ alg: string; payload: string }>> {
-  const alg: KeyAlg = variant === "alg-not-allowed" ? "ES384" : SIGNING_ALG;
+  const alg: KeyAlg = variant === "alg-not-allowed" ? "ES384" : variant === "valid" ? signingAlg : SIGNING_ALG;
   log.step("input", {
     op: "crossing",
     crossing: "browser-signs",

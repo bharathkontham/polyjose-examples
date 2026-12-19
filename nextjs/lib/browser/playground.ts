@@ -21,7 +21,7 @@ import {
   type ServerActionId,
   type SignRow,
 } from "../matrix";
-import type { LogValue } from "../shared";
+import { ML_DSA_SIGNING_ALG, type LogValue } from "../shared";
 import {
   browserEncryptsServerDecrypts,
   browserSignsServerVerifies,
@@ -180,7 +180,7 @@ function signCard(spec: SignSpec, log: TapLog, parts: Partial<Card> & Pick<Card,
     title: `${spec.op === "jws" ? "JWS" : "JWT"} ${spec.row.alg} · Software`,
     keyLives: KEY_LIVES,
     timings: log.timings,
-    notes: [...notes, ...(spec.row.kind === "RSA" ? ["key.test-rsa"] : [])],
+    notes: [...notes, ...(spec.row.kind === "RSA" ? ["key.test-rsa"] : []), ...(spec.row.kind === "AKP" ? ["note.ml-dsa"] : [])],
     ...parts,
   };
 }
@@ -413,6 +413,7 @@ export async function encryptFailureTap(log: TapLog, spec: EncryptSpec, action: 
 
 const CROSSINGS: Record<ServerActionId, (log: TapLog) => Promise<Outcome<object>>> = {
   "browser-signs": (log) => browserSignsServerVerifies(log),
+  "browser-signs-ml-dsa-65": (log) => browserSignsServerVerifies(log, "valid", ML_DSA_SIGNING_ALG),
   "server-issues": serverIssuesBrowserVerifies,
   "browser-encrypts": (log) => browserEncryptsServerDecrypts(log),
   "server-encrypts": serverEncryptsBrowserDecrypts,

@@ -76,6 +76,11 @@ export default function SignTab({ tap, busy, session }: { tap: Tapper; busy: boo
           <Text text={explain("key.test-rsa")} />
         </p>
       )}
+      {row.kind === "AKP" && (
+        <p className="explain">
+          <Text text={explain("note.ml-dsa")} />
+        </p>
+      )}
       <p>
         Payload: {op === "jws" ? <code>{PAYLOAD}</code> : <code>{JSON.stringify({ ...JWT_CLAIMS, exp: "now + 300 s" })}</code>}{" "}
         <Info id="option.payload" label="the payload" />

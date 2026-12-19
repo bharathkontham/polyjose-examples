@@ -1,5 +1,13 @@
 // The service's signing keys: loaded once at boot, the first key signs, every key is published.
 //
+// The keys are held as polyjose key objects: the signing key as a `Key` (parsed once, bound to its
+// `alg`) and the published keys as a `KeySet` of their public halves, which the guard verifies
+// with. Both hold their key material in the native addon, never in a JavaScript property, and are
+// released (`dispose()`) when the application shuts down, which wipes the private key. The
+// private JWK objects they were made from are dropped after boot. (Where the runtime supports
+// explicit resource management, a scoped key can be a `using` declaration instead; this service's
+// keys live as long as the service, so a lifecycle hook releases them.)
+//
 // Rotation, in two deploys: first add the new key after the current one, so verifiers that cache
 // the JWK Set (300 s, jwks.controller.ts) fetch it before any token uses it; then move it first
 // and keep the old one after it (its public half is enough). Tokens signed by the old key keep
@@ -8,10 +16,12 @@
 import { readFile } from "node:fs/promises";
 import { inspect } from "node:util";
 
-import { Inject, Injectable, Logger, type OnModuleInit } from "@nestjs/common";
+import { Inject, Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from "@nestjs/common";
 import {
+  Key,
+  KeySet,
   PolyjoseError,
-  jwkGenerateEc,
+  jwkGenerateForAlg,
   jwkParse,
   jwkThumbprint,
   jwkToPublic,
@@ -29,46 +39,88 @@ export class KeyConfigError extends Error {
   override readonly name = "KeyConfigError";
 }
 
-interface LoadedKey {
+/** A key from the configuration or generated at boot, before the service takes it over. */
+interface ConfiguredKey {
   readonly jwk: JwkObject;
   readonly kid: string;
   readonly alg: string;
 }
 
+/** The key that signs new tokens, as a key object bound to its `alg` (RFC 8725 §3.1). */
+interface SigningKey {
+  readonly key: Key;
+  readonly kid: string;
+  readonly alg: string;
+}
+
+/** The JWS `alg` of the ML-DSA switch's key: ML-DSA-65 (RFC 9964 §5). */
+const ML_DSA_ALG = "ML-DSA-65";
+
 @Injectable()
-export class KeyService implements OnModuleInit {
+export class KeyService implements OnModuleInit, OnApplicationShutdown {
   readonly #logger = new Logger(KeyService.name);
   // Private (#) fields: they are not enumerable properties, so `JSON.stringify` and
-  // `util.inspect` never reach them; toJSON and inspect.custom below say so explicitly.
+  // `util.inspect` never reach them; toJSON and inspect.custom below say so explicitly. The key
+  // objects in them show no key material either way (a `Key` stringifies to `{}`).
   readonly #source: PolyjoseConfig["signingKeys"];
+  readonly #mlDsa: boolean;
+  readonly #generateKey: (alg: string) => Promise<JwkObject>;
   readonly #issuer: string;
   readonly #audience: string;
-  #signing: LoadedKey | undefined;
+  #signing: SigningKey | undefined;
+  #verifyKeys: KeySet | undefined;
   #publicJwks: JwkSetObject = { keys: [] };
   #allowedAlgs: readonly string[] = [];
 
   constructor(@Inject(POLYJOSE_CONFIG) config: PolyjoseConfig) {
     this.#source = config.signingKeys;
+    this.#mlDsa = config.mlDsa;
+    this.#generateKey = config.generateKey ?? jwkGenerateForAlg;
     this.#issuer = config.issuer;
     this.#audience = config.audience;
   }
 
   async onModuleInit(): Promise<void> {
     const text = await this.#readSource();
-    const keys = text === undefined ? [await ephemeralKey()] : await parseKeySet(text);
-    const signing = keys[0];
-    if (signing === undefined) throw new KeyConfigError("the signing JWK Set has no keys");
-    if (typeof signing.jwk.d !== "string") {
-      throw new KeyConfigError(`the first key (kid=${signing.kid}) signs, so it must be a private key`);
-    }
-    this.#signing = signing;
+    const configured = text === undefined ? [] : await parseKeySet(text);
+    // The ML-DSA switch puts a generated ML-DSA-65 key first and keeps the configured keys after it
+    // as previous keys; with no key configured and the switch off, an ES256 key is generated.
+    const generatedAlg = this.#mlDsa ? ML_DSA_ALG : configured.length === 0 ? "ES256" : undefined;
+    const keys = generatedAlg === undefined ? configured : [await generatedKey(generatedAlg, this.#generateKey), ...configured];
+    const first = keys[0];
+    if (first === undefined) throw new KeyConfigError("the signing JWK Set has no keys");
     // RFC 7517 §5: a JWK Set of public keys only; jwkToPublic keeps kid, alg and use.
-    this.#publicJwks = { keys: await Promise.all(keys.map((key) => jwkToPublic(key.jwk))) };
+    const publicJwks = { keys: await Promise.all(keys.map((key) => jwkToPublic(key.jwk))) };
+
+    const signingKey = await keyObject(first, 0);
+    let verifyKeys: KeySet | undefined;
+    try {
+      if (!signingKey.isPrivate()) {
+        throw new KeyConfigError(`the first key (kid=${first.kid}) signs, so it must be a private key`);
+      }
+      // Built from the public halves only, so the set never holds a private key.
+      verifyKeys = await KeySet.fromJwks(publicJwks);
+      await this.#selfTest(signingKey, verifyKeys, first);
+    } catch (err) {
+      signingKey.dispose();
+      verifyKeys?.dispose();
+      throw err;
+    }
+    this.#signing = { key: signingKey, kid: first.kid, alg: first.alg };
+    this.#verifyKeys = verifyKeys;
+    this.#publicJwks = publicJwks;
     // RFC 8725 §3.1: the verifier's allow-list is the algorithms of our own keys, never the token's.
     this.#allowedAlgs = [...new Set(keys.map((key) => key.alg))];
-    await this.#selfTest(signing);
-    if (text === undefined) this.#logger.log(`ephemeral signing key kid=${signing.kid}`);
-    this.#logger.log(`signing key kid=${signing.kid} alg=${signing.alg}; publishing ${keys.length} key(s)`);
+    if (generatedAlg !== undefined) this.#logger.log(`ephemeral signing key kid=${first.kid}`);
+    this.#logger.log(`signing key kid=${first.kid} alg=${first.alg}; publishing ${keys.length} key(s)`);
+  }
+
+  /** Releases both key objects at shutdown: the signing key's secret is wiped (Nest calls this on `app.close()`). */
+  onApplicationShutdown(): void {
+    this.#signing?.key.dispose();
+    this.#verifyKeys?.dispose();
+    this.#signing = undefined;
+    this.#verifyKeys = undefined;
   }
 
   /** The `kid` of the key that signs new tokens. */
@@ -79,6 +131,12 @@ export class KeyService implements OnModuleInit {
   /** The public JWK Set to serve at the `jwks_uri` (RFC 7517 §5, RFC 8414 §2). */
   publicJwks(): JwkSetObject {
     return this.#publicJwks;
+  }
+
+  /** The published keys as a key set object, for `jwtVerifyWithJwks` (RFC 7517 §5). Public keys only. */
+  verifyKeys(): KeySet {
+    if (this.#verifyKeys === undefined) throw new KeyConfigError("the signing keys are not loaded");
+    return this.#verifyKeys;
   }
 
   /** The JWS `alg` names of the configured keys: the verify allow-list (RFC 8725 §3.1). */
@@ -92,8 +150,8 @@ export class KeyService implements OnModuleInit {
    * leaves this service.
    */
   async signJwt(claims: JsonObject): Promise<string> {
-    const { jwk, alg } = this.#loaded();
-    return jwtSign(claims, jwk, { alg });
+    const { key, alg } = this.#loaded();
+    return jwtSign(claims, key, { alg });
   }
 
   toJSON(): object {
@@ -110,19 +168,19 @@ export class KeyService implements OnModuleInit {
    * `alg` such as `ECDH-ES`, `use: "enc"` (RFC 7517 §4.2), or `key_ops` without `verify` on the
    * published half (RFC 7517 §4.3). The error names the key by index and `kid` only.
    */
-  async #selfTest(signing: LoadedKey): Promise<void> {
+  async #selfTest(signingKey: Key, verifyKeys: KeySet, signing: ConfiguredKey): Promise<void> {
     const iat = Math.floor(Date.now() / 1000);
     const claims = { iss: this.#issuer, sub: "key-self-test", aud: this.#audience, iat, exp: iat + 60 };
     try {
-      const token = await jwtSign(claims, signing.jwk, { alg: signing.alg });
-      await jwtVerifyWithJwks(token, this.#publicJwks, { allowedAlgs: [signing.alg], issuers: [this.#issuer], audiences: [this.#audience] });
+      const token = await jwtSign(claims, signingKey, { alg: signing.alg });
+      await jwtVerifyWithJwks(token, verifyKeys, { allowedAlgs: [signing.alg], issuers: [this.#issuer], audiences: [this.#audience] });
     } catch {
       throw new KeyConfigError(`signing key 0 (kid=${signing.kid}) failed the sign-and-verify self-test`);
     }
   }
 
-  #loaded(): LoadedKey {
-    if (this.#signing === undefined) throw new KeyConfigError("the signing keys are not loaded yet");
+  #loaded(): SigningKey {
+    if (this.#signing === undefined) throw new KeyConfigError("the signing keys are not loaded");
     return this.#signing;
   }
 
@@ -139,11 +197,25 @@ export class KeyService implements OnModuleInit {
   }
 }
 
-/** A new ES256 key (RFC 7518 §3.4) for this process only; its `kid` is its RFC 7638 thumbprint. */
-async function ephemeralKey(): Promise<LoadedKey> {
-  const jwk = await jwkGenerateEc("P-256");
+/**
+ * A new key for `alg`, for this process only: an ES256 key (RFC 7518 §3.4) or an ML-DSA-65 `AKP`
+ * key (RFC 9964 §3, §4). Its `kid` is its JWK Thumbprint (RFC 7638 §3; for AKP, over `alg`, `kty`
+ * and `pub`, RFC 9964 §6).
+ */
+async function generatedKey(alg: string, generate: (alg: string) => Promise<JwkObject>): Promise<ConfiguredKey> {
+  const jwk = await generate(alg);
   const kid = await jwkThumbprint(jwk);
-  return { jwk: { ...jwk, alg: "ES256", use: "sig", kid }, kid, alg: "ES256" };
+  return { jwk: { ...jwk, alg, use: "sig", kid }, kid, alg };
+}
+
+/** The key object of `key`, bound to its `alg` (RFC 8725 §3.1). Errors name the key by index and `kid` only. */
+async function keyObject(key: ConfiguredKey, index: number): Promise<Key> {
+  try {
+    return await Key.fromJwk(key.jwk, key.alg);
+  } catch (err) {
+    const code = err instanceof PolyjoseError ? err.code : errorName(err);
+    throw new KeyConfigError(`signing key ${index} (kid=${key.kid}) can't be used with alg=${key.alg} (${code})`);
+  }
 }
 
 /**
@@ -152,7 +224,7 @@ async function ephemeralKey(): Promise<LoadedKey> {
  * position and `kid` only; neither JSON.parse's message (it can quote the input) nor a key
  * member is ever shown.
  */
-async function parseKeySet(text: string): Promise<LoadedKey[]> {
+async function parseKeySet(text: string): Promise<ConfiguredKey[]> {
   let set: unknown;
   try {
     set = JSON.parse(text);
@@ -161,7 +233,8 @@ async function parseKeySet(text: string): Promise<LoadedKey[]> {
   }
   const members = isObject(set) && Array.isArray(set.keys) ? set.keys : undefined;
   if (members === undefined) throw new KeyConfigError('the signing JWK Set has no "keys" array');
-  const keys: LoadedKey[] = [];
+  if (members.length === 0) throw new KeyConfigError("the signing JWK Set has no keys");
+  const keys: ConfiguredKey[] = [];
   for (const [index, member] of members.entries()) {
     if (!isObject(member)) throw new KeyConfigError(`signing key ${index} is not a JSON object`);
     const { kid, alg, kty } = member;

@@ -1,7 +1,8 @@
 "use client";
 
-// The Server tab: the four crossings between this page and the route handlers, and the
-// server's four refusals, one button each. The log shows both sides' steps.
+// The Server tab: the four crossings between this page and the route handlers (the first with
+// ES256 and with ML-DSA-65), and the server's four refusals, one button each. The log shows both
+// sides' steps.
 import { useState } from "react";
 
 import { SERVER_ACTIONS } from "../lib/matrix";

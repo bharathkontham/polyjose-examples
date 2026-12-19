@@ -1,14 +1,14 @@
 "use client";
 
-// The 8 `nextjs/*` checks, in catalog order. Each runs a crossing (or reads the JWK Set) through
+// The 9 `nextjs/*` checks, in catalog order. Each runs a crossing (or reads the JWK Set) through
 // the same functions the buttons use, and prints one line:
 //
 //   PASS nextjs/browser-signs/server-verifies-es256
 //   FAIL nextjs/server/rejects-tampered: expected InvalidSignature, got success
-//   POLYJOSE-VERIFY: 7/8 PASS
+//   POLYJOSE-VERIFY: 8/9 PASS
 //
 // A FAIL reason never shows key material, plaintext or token contents.
-import { AUDIENCE, DEMO_SUBJECT, ISSUER, KEY_MANAGEMENT_ALG, MESSAGES, PRIVATE_MEMBERS, SIGNING_ALG } from "../shared";
+import { AUDIENCE, DEMO_SUBJECT, ISSUER, KEY_MANAGEMENT_ALG, MESSAGES, ML_DSA_SIGNING_ALG, PRIVATE_MEMBERS, SIGNING_ALG } from "../shared";
 import {
   TapLog,
   browserEncryptsServerDecrypts,
@@ -117,6 +117,16 @@ export const CHECKS: readonly Check[] = [
       const algs = jwks.keys.map((key) => (key as { alg?: unknown }).alg);
       assert(algs.includes(SIGNING_ALG), `no ${SIGNING_ALG} key`);
       assert(algs.includes(KEY_MANAGEMENT_ALG), `no ${KEY_MANAGEMENT_ALG} key`);
+    },
+  },
+  {
+    // RFC 9964 §5: an ML-DSA-65 JWS from the browser verifies on the server, whose allow-list for
+    // an AKP key is ML-DSA-65 only.
+    id: "nextjs/browser-signs/server-verifies-ml-dsa-65",
+    run: async (log) => {
+      const verified = passed(await browserSignsServerVerifies(log, "valid", ML_DSA_SIGNING_ALG));
+      assertEq(verified.alg, ML_DSA_SIGNING_ALG, "alg");
+      assertSame(verified.payload, MESSAGES.browserSigns, "payload");
     },
   },
 ];

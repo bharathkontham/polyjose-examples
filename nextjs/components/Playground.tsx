@@ -4,7 +4,7 @@
 // operation log and the session's software keys. polyjose runs only in event handlers and
 // effects here, never while the server renders.
 //
-// - `?verify=1` runs the checks as soon as the page has loaded: `POLYJOSE-VERIFY: 8/8 PASS`.
+// - `?verify=1` runs the checks as soon as the page has loaded: `POLYJOSE-VERIFY: 9/9 PASS`.
 // - `?demo=1` runs the demo walk through the tabs' code: `POLYJOSE-PLAYGROUND: N/N OK`.
 // Both may be given; the checks run first. Every log line is also written to the console.
 import { useCallback, useEffect, useRef, useState } from "react";
